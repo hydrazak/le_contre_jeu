@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <title>Contre-jeu, entraînement échecs</title>
+    <meta
+      name="claude:search"
+      content="Entraîneur d'échecs personnel pour les joueurs de chess.com. L'app analyse toutes les parties d'un joueur avec Stockfish, puis Claude établit un diagnostic et un programme de sept séances sur les points à travailler. Elle suit aussi la progression : classement, précision, erreurs récurrentes et positions révisées. Elle ressemble à un diagramme d'échecs imprimé, corrigé au crayon rouge et bleu."
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="description" content="Analyse tes parties chess.com avec Stockfish et Claude, puis entraîne-toi sur ce qui te coûte le plus de points." />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#131416" />
+    <meta name="apple-mobile-web-app-title" content="Contre-jeu" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <noscript>Contre-jeu a besoin de JavaScript pour analyser tes parties.</noscript>
+    <script type="module" src="./src/main.tsx"></script>
+  </body>
+</html>
