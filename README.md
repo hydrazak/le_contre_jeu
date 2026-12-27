@@ -10,6 +10,8 @@ Un entraîneur d'échecs personnel, sur téléphone, à partir de tes parties ch
 
 Les conseils suivent ton classement. Sous 800, le programme ne garde que les erreurs visibles en un ou deux coups, l'app explique chaque mot du métier, et l'adversaire des positions à conclure joue à peu près à ton niveau.
 
+Stockfish calcule, Claude interprète. Claude ne reçoit que des chiffres et des positions tirés de l'analyse, et l'app vérifie ce qu'il cite : un chiffre ou un coup absent des données est corrigé, retiré ou signalé.
+
 ## Comprendre chaque erreur
 
 Quand tu rejoues une erreur, deux commentaires s'affichent : pourquoi ton coup est mauvais, pourquoi celui de Stockfish est mieux. Sous l'échiquier, choisis « Mon coup » ou « Meilleur coup », puis avance avec les flèches ou touche un coup de la suite. Si tu essaies un autre mauvais coup, l'app explique aussi celui-là, sans montrer la solution.
@@ -23,15 +25,6 @@ Pendant la recherche, rien ne montre ton coup sur l'échiquier : la flèche roug
 Chaque réponse est enregistrée aussitôt. Ferme l'app au milieu d'une séance, ou reçois une mise à jour : tu reprends au même exercice, et une partie contre Stockfish au même coup. Un programme commencé n'est jamais remplacé sans que tu le demandes.
 
 Au bout des sept séances, « Nouveau diagnostic » prépare la suite à partir de ce que le précédent n'a pas vu : tes nouvelles parties s'il y en a au moins 15, sinon tes 15 dernières. Ton classement suit, et le bilan dit ce qui a bougé depuis. Seul le premier diagnostic lit tout ton historique.
-
-## Mettre de côté une faute d'inattention
-
-Une erreur que tu sais éviter n'a pas besoin d'exercices. Mise de côté, elle sort du bilan, du programme et des révisions, mais reste visible dans la partie, et se compte à part dans Progrès.
-
-- **Après une partie** : « Trier mes erreurs » montre tes erreurs récentes une par une. Le bouton « C'était de l'inattention » se trouve aussi sous chaque erreur.
-- **Pendant une partie** : ton téléphone peut afficher un bouton transparent par-dessus chess.com. Il note l'heure dans un fichier, et l'app retrouve l'erreur à partir des pendules de la partie. Réglages, « Bouton pendant la partie », donne la marche à suivre sur iPhone (Raccourcis et AssistiveTouch) et sur Android (MacroDroid). Ce bouton ne lit pas l'échiquier et n'aide pas à jouer.
-
-Stockfish calcule, Claude interprète. Claude ne reçoit que des chiffres et des positions tirés de l'analyse, et l'app vérifie ce qu'il cite : un chiffre ou un coup absent des données est corrigé, retiré ou signalé.
 
 ## Deux façons de l'utiliser
 

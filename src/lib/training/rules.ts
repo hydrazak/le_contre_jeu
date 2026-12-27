@@ -180,7 +180,6 @@ export function rulePlan(p: Profile, minutes: number, scope: Scope | null = null
     games: p.games,
     analysed: p.analysed,
     lastGame: p.to,
-    aside: p.aside.n,
     titre: main ? (p.level === 'debutant' ? BEGINNER_HEAD : HEAD)[main.id] : 'Encore un peu de parties à analyser',
     resume: main ? summary(p, main, axes.slice(1), scope) : 'Il faut une dizaine de parties analysées pour dégager tes points à travailler.',
     forces: strengths(p),

@@ -32,7 +32,6 @@ Diagnostic
 - Ignore les écarts marqués « dans le bruit » et les échantillons de moins de 5 parties, sauf pour dire qu'on ne peut pas conclure.
 - Si une période étudiée est indiquée, les chiffres décrivent son niveau actuel, pas tout son historique : parle de ses parties récentes, jamais de toutes ses parties.
 - La priorité calculée est un point de départ. Écarte-t'en si les positions montrent autre chose, et dis pourquoi dans le constat.
-- Les erreurs que le joueur a mises de côté comme des inattentions ne sont pas à travailler : n'en fais ni un chantier, ni un exemple, ni un reproche.
 
 Champs
 - titre : le constat principal, une phrase de 90 caractères au plus, qui ne vaut que pour ce joueur.

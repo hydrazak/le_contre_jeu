@@ -138,12 +138,10 @@ export function fromApi(g: ApiGame, username: string): Game | null {
   const code = score === 1 ? opp.result : me.result;
   const cls = (['bullet', 'blitz', 'rapid', 'daily'] as const).find((c) => c === g.time_class) ?? timeClassOf(g.time_control);
   const acc = g.accuracies;
-  const t0 = stamp(pgn.headers.get('UTCDate'), pgn.headers.get('UTCTime'));
   return {
     id: idFrom(g.uuid ?? g.url, g.pgn),
     url: g.url ?? null,
     t: g.end_time,
-    ...(t0 && { t0 }),
     tc: g.time_control,
     base,
     inc,
@@ -241,14 +239,12 @@ export function fromPgn(text: string, username?: string | null): PgnImport {
       const mated = [...g.moves.mainline()].at(-1)?.san.endsWith('#');
       end = mated ? 'mat' : score === 0.5 ? 'accord' : 'abandon';
     }
-    const t0 = stamp(h.get('UTCDate'), h.get('UTCTime'));
-    const t = stamp(h.get('EndDate'), h.get('EndTime')) || t0 || stamp(h.get('Date'), h.get('StartTime'));
+    const t = stamp(h.get('EndDate'), h.get('EndTime')) || stamp(h.get('UTCDate'), h.get('UTCTime')) || stamp(h.get('Date'), h.get('StartTime'));
     const name = h.get('Opening');
     games.push({
       id: idFrom(url, `${white}|${black}|${t}|${read.moves}`),
       url,
       t,
-      ...(t0 && { t0 }),
       tc,
       base,
       inc,

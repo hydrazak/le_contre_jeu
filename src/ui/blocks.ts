@@ -38,7 +38,7 @@ export function makeBlocks(session: PlanSession, puzzles: readonly Puzzle[], see
     since: s.plan?.plan.filter === s.filter ? s.plan.plan.scope?.from : undefined,
     habits: s.profile.repeated,
     games: s.games,
-    analyses: s.work,
+    analyses: s.analyses,
     cards: s.cards,
     skills: s.skills,
     seen: s.seen,
@@ -56,13 +56,12 @@ export function useBlocks(index: number | null, puzzles: readonly Puzzle[] | nul
   const plan = useApp((s) => s.plan);
   const cards = useApp((s) => s.cards);
   const seen = useApp((s) => s.seen);
-  const flags = useApp((s) => s.flags);
   return useMemo(() => {
     const session = index === null ? undefined : plan?.plan.seances[index];
     if (!plan || !session || !puzzles) return null;
     return makeBlocks(session, puzzles, `${plan.plan.id}:${index}:${Object.keys(plan.done).length}`);
-    // Les cartes, le tri et les exercices déjà vus changent le contenu, pas l'analyse en cours.
-  }, [plan, index, puzzles, cards, seen, flags]);
+    // Les cartes et les exercices déjà vus changent le contenu, pas l'analyse en cours.
+  }, [plan, index, puzzles, cards, seen]);
 }
 
 export function blockText(b: Block): string {

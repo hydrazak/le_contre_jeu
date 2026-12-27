@@ -17,8 +17,7 @@ import { dropSentences, legalSans, movesIn, unknownMoves, unknownNumbers } from 
 import { DIAGNOSIS, EXPLAIN, REPAIR, REVIEW, coachFor } from './prompts';
 import type { Answer, AskOptions, CoachProvider, Usage } from './types';
 
-/** Les inattentions se suivent, elles ne s'entraînent pas : pas d'objectif là-dessus. */
-const METRIC_IDS = METRICS.map((m) => m.id).filter((id) => id !== 'inattention') as [MetricId, ...MetricId[]];
+const METRIC_IDS = METRICS.map((m) => m.id) as [MetricId, ...MetricId[]];
 
 const Diagnosis = z.object({
   titre: z.string(),
@@ -179,7 +178,6 @@ export async function diagnose(
       games: p.games,
       analysed: p.analysed,
       lastGame: p.to,
-      aside: p.aside.n,
       titre: clean(d.titre) || d.titre,
       resume: clean(d.resume),
       forces: d.forces.map(clean).filter(Boolean).slice(0, 3),
@@ -238,15 +236,11 @@ ${EXPLAIN}`;
   return checked(a, movesAround(g, e));
 }
 
-/** Toutes les erreurs d'une partie, dans l'ordre, y compris celles mises de côté. */
-const allErrors = (a: GameAnalysis | undefined): ErrorRec[] =>
-  a?.aside?.length ? [...a.errs, ...a.aside].sort((x, y) => x.ply - y.ply) : (a?.errs ?? []);
-
 /** Partie complète en texte : tous les coups, l'évaluation après chaque erreur. */
 export function describeGame(g: Game, a: GameAnalysis | undefined): string {
   const start = posAt('', 0);
   const sans = lineToSan(start, movesOf(g.moves)).map((s) => localSan(s, 'fr'));
-  const errs = allErrors(a);
+  const errs = a?.errs ?? [];
   const marks = new Map(errs.map((e) => [e.ply, e]));
   const body = sans
     .map((s, k) => {
@@ -260,7 +254,7 @@ export function describeGame(g: Game, a: GameAnalysis | undefined): string {
     `Le joueur a les ${g.side === 'w' ? 'blancs' : 'noirs'} (${g.me}) contre un adversaire classé ${g.opp}. ${CLASS_LABEL[g.cls]} ${timeControlText(g.tc)}. Résultat pour lui : ${g.score === 1 ? 'victoire' : g.score === 0 ? 'défaite' : 'nulle'} (${END_LABEL[g.end]}).`,
     `Coups, avec l'évaluation du point de vue des blancs avant et après chaque erreur : ${body}`,
     a?.acc[0] != null ? `Précision : ${a.acc[0]} pour lui, ${a.acc[1]} pour l'adversaire.` : '',
-    ...mine.map((e) => `${describeError(g, e)}${a?.aside?.includes(e) ? ' Mise de côté par le joueur : inattention.' : ''}`),
+    ...mine.map((e) => describeError(g, e)),
   ]
     .filter(Boolean)
     .join('\n');
@@ -270,7 +264,7 @@ export function describeGame(g: Game, a: GameAnalysis | undefined): string {
 function movesOfGame(g: Game, a: GameAnalysis | undefined): Set<string> {
   const known = new Set<string>();
   for (const s of lineToSan(posAt('', 0), movesOf(g.moves))) known.add(localSan(s, 'fr').replace(/[+#]/g, ''));
-  for (const e of allErrors(a)) {
+  for (const e of a?.errs ?? []) {
     for (const m of movesAround(g, e)) known.add(m);
   }
   return known;

@@ -5,8 +5,6 @@ import { Playout } from '../src/lib/training/playout';
 import type { Engine } from '../src/lib/engine/uci';
 import { buildProfile } from '../src/lib/stats/profile';
 import { DRILLS } from '../src/lib/training/drills';
-import { withoutSlips } from '../src/lib/training/flags';
-import { refId } from '../src/lib/training/plan';
 import { rulePlan } from '../src/lib/training/rules';
 import { answered, exercisesOf, nextSession, reviveRun, type OpenRun } from '../src/lib/training/run';
 import { buildBlocks, citedBy, seeded, type Block, type Exercise } from '../src/lib/training/session';
@@ -72,18 +70,19 @@ describe('séance commencée', () => {
     expect(JSON.stringify({ v: all }).length).toBeLessThan(100_000);
   });
 
-  it('saute une erreur mise de côté entre-temps, sans décaler les réponses déjà données', () => {
+  it('saute une erreur disparue de l’analyse, sans décaler les réponses déjà données', () => {
     const { index, at } = withErrors;
     const blocks = blocksOf(index);
     const items = exercisesOf(blocks);
     const gone = items[at] as Extract<Exercise, { kind: 'revision' }>;
-    const work = withoutSlips(demoAnalyses, { [refId(gone)]: { i: 1, t: demoNow } });
+    const a = demoAnalyses.get(gone.gameId)!;
+    const now = new Map(demoAnalyses).set(a.id, { ...a, errs: a.errs.filter((e) => e.ply !== gone.ply) });
     // Pas encore faite : elle disparaît.
-    const later = exercisesOf(revive(run(blocks, at), work).blocks);
+    const later = exercisesOf(revive(run(blocks, at), now).blocks);
     expect(later).toHaveLength(items.length - 1);
     expect(later).toEqual(items.filter((x) => x !== gone));
     // Déjà faite : elle reste, et la suite reprend au même endroit.
-    const after = revive(run(blocks, at + 1), work);
+    const after = revive(run(blocks, at + 1), now);
     expect(exercisesOf(after.blocks)).toEqual(items);
     expect(answered(after.results)).toBe(at + 1);
   });

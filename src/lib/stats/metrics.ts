@@ -35,8 +35,7 @@ export type MetricId =
   | 'defaitesTemps'
   | 'score'
   | 'scoreBlancs'
-  | 'scoreNoirs'
-  | 'inattention';
+  | 'scoreNoirs';
 
 type Part = [num: number, den: number] | null;
 
@@ -60,10 +59,6 @@ export const errorsOf = (g: Game, a: GameAnalysis, who: 0 | 1): ErrorRec[] => {
   const side = sideOfWho(g, who);
   return a.errs.filter((e) => e.side === side);
 };
-
-/** Avec les erreurs mises de côté : pour décrire ce qui s'est passé, pas pour choisir quoi travailler. */
-export const everyError = (g: Game, a: GameAnalysis, who: 0 | 1): ErrorRec[] =>
-  who === 0 && a.aside?.length ? [...errorsOf(g, a, 0), ...a.aside] : errorsOf(g, a, who);
 
 const serious = (e: ErrorRec): boolean => e.drop >= DROP.erreur;
 
@@ -276,16 +271,6 @@ export const METRICS: readonly MetricDef[] = [
     deep: false,
     hasRef: false,
     part: (g, _a, who) => (g.side === 'b' ? [pct(scoreOf(g, who)), 1] : null),
-  },
-  {
-    id: 'inattention',
-    label: 'Erreurs d’inattention',
-    help: 'Erreurs que tu as mises de côté, dans les parties que tu as triées.',
-    unit: '/partie',
-    better: 'bas',
-    deep: true,
-    hasRef: false,
-    part: (_g, a, who) => (who === 0 && a?.aside ? [a.aside.filter(serious).length, 1] : null),
   },
 ];
 

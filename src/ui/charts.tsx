@@ -204,7 +204,7 @@ export function EvalGraph({
   /** Chances de gain des blancs après chaque demi-coup (0 à 100), position de départ comprise. */
   wins: readonly number[];
   ply: number;
-  errors: readonly { ply: number; big: boolean; aside: boolean }[];
+  errors: readonly { ply: number; big: boolean }[];
   onSeek: (ply: number) => void;
   label: string;
 }) {
@@ -236,7 +236,7 @@ export function EvalGraph({
           <line className="eval-mid" x1={0} x2={width} y1={y(50)} y2={y(50)} />
           <path className="eval-line" d={path} />
           {errors.map((e) => (
-            <circle key={e.ply} className={`eval-dot ${e.aside ? 'aside' : ''}`} cx={x(e.ply + 1)} cy={y(wins[e.ply + 1] ?? 50)} r={e.big ? 5 : 3.5} />
+            <circle key={e.ply} className="eval-dot" cx={x(e.ply + 1)} cy={y(wins[e.ply + 1] ?? 50)} r={e.big ? 5 : 3.5} />
           ))}
           <line className="eval-now" x1={x(ply)} x2={x(ply)} y1={0} y2={height} />
         </svg>

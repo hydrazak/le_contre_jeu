@@ -4,7 +4,6 @@ import type { Notation } from '../chess/position';
 import type { SyncState } from '../chesscom/api';
 import { DEFAULT_MODEL } from '../coach/models';
 import type { ClassFilter } from '../stats/profile';
-import type { Flags } from '../training/flags';
 import type { BlockType, Plan } from '../training/plan';
 import type { Skill } from '../training/puzzles';
 import type { OpenRun } from '../training/run';
@@ -79,8 +78,6 @@ export interface Kv {
   runs: Record<number, OpenRun>;
   history: PlanState[];
   cards: Record<string, Card>;
-  /** Erreurs triées : inattention, ou à travailler. */
-  flags: Flags;
   skills: Partial<Record<Theme, Skill>>;
   seen: string[];
   log: LogEntry[];
@@ -95,7 +92,6 @@ export const EMPTY: Kv = {
   runs: {},
   history: [],
   cards: {},
-  flags: {},
   skills: {},
   seen: [],
   log: [],
@@ -104,13 +100,7 @@ export const EMPTY: Kv = {
 };
 
 /** Plafonds : chaque liste tient dans un document de 256 Ko côté claude.ai. */
-export const LIMIT = { history: 8, seen: 2000, log: 1500, notes: 150, chat: 60, flags: 2500 } as const;
-
-export function trimFlags(flags: Flags): Flags {
-  const list = Object.entries(flags);
-  if (list.length <= LIMIT.flags) return flags;
-  return Object.fromEntries(list.sort((a, b) => b[1].t - a[1].t).slice(0, LIMIT.flags));
-}
+export const LIMIT = { history: 8, seen: 2000, log: 1500, notes: 150, chat: 60 } as const;
 
 export function trimNotes(notes: Record<string, Note>): Record<string, Note> {
   const list = Object.entries(notes);

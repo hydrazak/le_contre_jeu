@@ -8,7 +8,6 @@ import { setGamesFilter, useGamesFilter } from '../gamesFilter';
 import { IconClose } from '../Icons';
 import { Button, Segmented } from '../kit';
 import { open } from '../nav';
-import { SortRow } from '../slips';
 import { Status } from '../Status';
 import { useApp } from '../useApp';
 import { FilterPicker, ScreenHead } from './Head';
@@ -33,11 +32,6 @@ export function GamesScreen() {
     <main className="screen">
       <ScreenHead title="Parties" />
       <Status />
-      <ul className="link-list">
-        <li>
-          <SortRow />
-        </li>
-      </ul>
       <div className="filters">
         <FilterPicker />
         <Segmented

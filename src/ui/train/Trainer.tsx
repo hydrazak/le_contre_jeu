@@ -16,7 +16,6 @@ import { ExplainError } from '../Claude';
 import { Button, Meter, Page } from '../kit';
 import { back, type TrainingRun } from '../nav';
 import { NextDiagnosis } from '../NextDiagnosis';
-import { SlipButton } from '../slips';
 import { useApp, useWakeLock } from '../useApp';
 import { BlunderPlayer } from './BlunderPlayer';
 import { FindMove } from './FindMove';
@@ -74,7 +73,7 @@ export function Trainer({ run }: { run: TrainingRun }) {
   };
 
   useEffect(() => {
-    // Les exercices qui restaient ont disparu entre-temps (erreurs mises de côté) : la séance est finie.
+    // Les exercices qui restaient ont disparu entre-temps, avec leurs parties : la séance est finie.
     if (over) keep();
     // À l'ouverture seulement.
   }, []);
@@ -196,12 +195,7 @@ function OwnError({ x, consigne, onResult, onNext }: PlayerProps<Extract<Exercis
       }
       why={why}
       attempt={(uci, reply, score, cost) => whyAttempt(g, e, uci, reply, score, cost, notation)}
-      extra={
-        <>
-          <SlipButton gameId={g.id} ply={e.ply} />
-          <ExplainError gameId={g.id} ply={e.ply} />
-        </>
-      }
+      extra={<ExplainError gameId={g.id} ply={e.ply} />}
     />
   );
 }
@@ -308,13 +302,8 @@ function Conversion({ x, saved, onProgress, onResult, onNext }: PlayerProps<Extr
 
 function Summary({ run, items, results }: { run: TrainingRun; items: readonly Item[]; results: Record<number, boolean> }) {
   const state = useApp((s) => s.plan);
-  const flags = useApp((s) => s.flags);
   const ok = Object.values(results).filter(Boolean).length;
-  const redo = items.filter(({ x }, i) => {
-    const card = cardOf(x);
-    // Mise de côté pendant la séance : elle ne reviendra pas.
-    return results[i] === false && card !== undefined && !flags[card]?.i;
-  }).length;
+  const redo = items.filter(({ x }, i) => results[i] === false && cardOf(x) !== undefined).length;
   // Un autre programme a pu prendre la suite pendant la séance.
   const current = state && run.session?.plan === state.plan.id ? state : null;
   const left = current ? current.plan.seances.filter((_, i) => !current.done[i]).length : 0;

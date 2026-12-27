@@ -103,8 +103,7 @@ function Source({ plan }: { plan: Plan }) {
   const claude = plan.source === 'claude';
   const done = useApp((s) => Object.keys(s.plan?.done ?? {}).length);
   const started = useApp((s) => done > 0 || Object.values(s.runs).some((r) => r.plan === plan.id));
-  const aside = useApp((s) => s.basis?.aside.n ?? 0);
-  const stale = planIsStale(plan, newGamesSince(plan.lastGame).length, done, Math.floor(Date.now() / 1000), aside);
+  const stale = planIsStale(plan, newGamesSince(plan.lastGame).length, done, Math.floor(Date.now() / 1000));
   /** Le programme en cours est récent, et Claude ne ferait pas mieux : on le propose d'abord. */
   const keep = !stale && (claude || !coach) && asked !== plan.id;
   if (job.busy) {
@@ -159,7 +158,6 @@ function Source({ plan }: { plan: Plan }) {
 
 function Axis({ axis: a, plan, say }: { axis: PlanAxis; plan: Plan; say: (t: string) => string }) {
   const puzzles = usePuzzles();
-  const flags = useApp((s) => s.flags);
   const theme = a.focus ?? AXIS_THEMES[a.axe][0] ?? null;
   const train = (): void => {
     const consigne = 'Applique la méthode du chantier.';
@@ -182,12 +180,9 @@ function Axis({ axis: a, plan, say }: { axis: PlanAxis; plan: Plan; say: (t: str
       <h3 className="title">{say(a.titre)}</h3>
       <p>{say(a.constat)}</p>
       <div className="examples">
-        {a.exemples
-          .filter((id) => !flags[id]?.i)
-          .slice(0, 4)
-          .map((id) => (
-            <ErrorDiagram key={id} id={id} />
-          ))}
+        {a.exemples.slice(0, 4).map((id) => (
+          <ErrorDiagram key={id} id={id} />
+        ))}
       </div>
       <h4>Pourquoi</h4>
       <p>{say(a.mecanisme)}</p>
@@ -204,9 +199,9 @@ function Axis({ axis: a, plan, say }: { axis: PlanAxis; plan: Plan; say: (t: str
 /** Départ → objectif, et la mesure depuis le début du programme. */
 export function Goal({ axis, plan }: { axis: PlanAxis; plan: Plan }) {
   const games = useApp((s) => s.games);
-  const work = useApp((s) => s.work);
+  const analyses = useApp((s) => s.analyses);
   const def = metricDef(axis.mesure);
-  const now = metricSince(plan, axis.mesure, games, work);
+  const now = metricSince(plan, axis.mesure, games, analyses);
   const from = plan.depart[axis.mesure];
   const unit = def.unit === '%' ? '' : ' par partie';
   return (
@@ -244,12 +239,6 @@ function Losses({ p }: { p: Profile }) {
         <span className="key key-opp">Tes adversaires, dans les mêmes parties</span>
       </p>
       <PairBars rows={rows} format={short} />
-      {p.aside.n > 0 && (
-        <p>
-          Sans compter {plural(p.aside.n, 'erreur d’inattention mise', 'erreurs d’inattention mises')} de côté, qui coûtent{' '}
-          {plural(Math.round(p.aside.loss), 'point')} de plus par partie.
-        </p>
-      )}
     </Section>
   );
 }

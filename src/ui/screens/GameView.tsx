@@ -3,10 +3,9 @@ import { analyseNow } from '../../lib/store/app';
 import { openingFamily, openingLine } from '../../lib/chesscom/openings';
 import { fenOf, lineToSan, localSan, movesOf, numberedMove, posAt } from '../../lib/chess/position';
 import { formatScore, winPct } from '../../lib/chess/score';
-import { clockText, dateLong, num, pct, timeControlText } from '../../lib/format';
+import { clockText, dateLong, num, pct, spentText, timeControlText } from '../../lib/format';
 import { timeLeft } from '../../lib/chesscom/parse';
 import { END_LABEL, PHASE_LABEL } from '../../lib/training/labels';
-import { refId } from '../../lib/training/plan';
 import { teaches } from '../../lib/training/session';
 import { levelOf } from '../../lib/stats/level';
 import { whyError } from '../../lib/training/why';
@@ -20,7 +19,6 @@ import { Button, Page } from '../kit';
 import { open } from '../nav';
 import type { MoveLink } from '../Rich';
 import { Reasons } from '../Reasons';
-import { SlipButton, timeText } from '../slips';
 import { useApp } from '../useApp';
 import { resultWord } from './Games';
 
@@ -37,8 +35,6 @@ function View({ g, a, start }: { g: Game; a: GameAnalysis | undefined; start: nu
   const notation = useApp((s) => s.settings.notation);
   const running = useApp((s) => s.queue.running);
   const story = useApp((s) => s.coach !== null || s.notes[g.id] !== undefined);
-  const flags = useApp((s) => s.flags);
-  const isAside = (ply: number): boolean => flags[refId({ gameId: g.id, ply })]?.i === 1;
   const moves = useMemo(() => movesOf(g.moves), [g]);
   const sans = useMemo(() => lineToSan(posAt('', 0), moves), [moves]);
   const mine = useMemo(() => (a?.errs ?? []).filter((e) => e.side === g.side), [a, g.side]);
@@ -106,9 +102,9 @@ function View({ g, a, start }: { g: Game; a: GameAnalysis | undefined; start: nu
               ply={n}
               errors={mine
                 .filter((e) => severity(e.drop) !== 'imprecision')
-                .map((e) => ({ ply: e.ply, big: severity(e.drop) === 'gaffe', aside: isAside(e.ply) }))}
+                .map((e) => ({ ply: e.ply, big: severity(e.drop) === 'gaffe' }))}
               onSeek={go}
-              label="Chances de gain des blancs au fil de la partie. En rouge, tes erreurs ; en gris, celles mises de côté."
+              label="Chances de gain des blancs au fil de la partie. En rouge, tes erreurs."
             />
           )}
           <div className="stepper">
@@ -169,7 +165,7 @@ function View({ g, a, start }: { g: Game; a: GameAnalysis | undefined; start: nu
                       <button
                         key={i}
                         type="button"
-                        className={`${(e ? i : i + 1) === n ? 'now' : ''} ${sev && e.side === g.side ? (isAside(i) ? 'aside' : 'mine') : ''}`}
+                        className={`${(e ? i : i + 1) === n ? 'now' : ''} ${sev && e.side === g.side ? 'mine' : ''}`}
                         onClick={() => go(e ? i : i + 1)}
                       >
                         {localSan(sans[i], notation)}
@@ -186,6 +182,13 @@ function View({ g, a, start }: { g: Game; a: GameAnalysis | undefined; start: nu
       </div>
     </Page>
   );
+}
+
+/** « Joué en 3 s, avec 7:12 à la pendule. » */
+function timeText(e: ErrorRec): string | null {
+  if (e.spent === null) return null;
+  const left = e.left === null ? '' : `, avec ${clockText(e.left)} à la pendule`;
+  return `${e.spent < 10 ? `Joué en ${spentText(e.spent)}` : `Tu y as réfléchi ${spentText(e.spent)}`}${left}.`;
 }
 
 function ErrorPanel({ g, e }: { g: Game; e: ErrorRec }) {
@@ -205,7 +208,6 @@ function ErrorPanel({ g, e }: { g: Game; e: ErrorRec }) {
       <h2 className="title">{why.title}</h2>
       <Reasons why={why} line />
       {time && <p className="muted">{time}</p>}
-      <SlipButton gameId={g.id} ply={e.ply} />
       <div className="row">
         {teaches(e, levelOf(g.me)) && (
           <Button

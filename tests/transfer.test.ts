@@ -19,7 +19,6 @@ const full = some({
   plan: plan('a', 2),
   runs: { 2: run('a', 5000) },
   cards: { 'x:1': reviewCard(undefined, 'x:1', true, 1000) },
-  flags: { 'x:3': { i: 1, t: 10 } },
   skills: { fourchette: { r: 700, n: 4, ok: 2 } },
   seen: ['p1', 'p2'],
   log: [{ t: 1, kind: 'puzzles', theme: 'fourchette', ok: true }],
@@ -30,7 +29,7 @@ describe('progression copiée', () => {
   it('se relit à l’identique, même coupée en lignes', async () => {
     const text = await pack('Joueur_1', full);
     expect(text).toMatch(/^CONTREJEU1\.[\w+/=]+$/);
-    expect(await unpack(text)).toEqual({ user: 'Joueur_1', ...JSON.parse(JSON.stringify(full)) });
+    expect(await unpack(text)).toMatchObject({ user: 'Joueur_1', ...JSON.parse(JSON.stringify(full)) });
     const wrapped = `Voici :\n${text.replace(/(.{70})/g, '$1\n')}  \n`;
     expect(await unpack(wrapped)).toMatchObject({ user: 'Joueur_1' });
   });
@@ -38,8 +37,18 @@ describe('progression copiée', () => {
   it('ne contient ni réglages, ni clé API, ni discussion', async () => {
     const state = { ...EMPTY, ...full, settings: { ...EMPTY.settings, apiKey: 'sk-ant-secret' }, chat: [{ role: 'user' as const, text: 'bonjour' }] };
     const back = await unpack(await pack('j', state));
-    expect(Object.keys(back!).sort()).toEqual(['user', ...PROGRESS].sort());
+    expect(Object.keys(back!).sort()).toEqual(['user', 'flags', ...PROGRESS].sort());
     expect(JSON.stringify(back)).not.toContain('sk-ant');
+  });
+
+  it('s’échange avec la version précédente, qui rangeait aussi des erreurs mises de côté', async () => {
+    const old = { ...full, flags: { 'x:3': { i: 1, t: 10 } } };
+    const zip = new Blob([JSON.stringify({ user: 'j', ...old })]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+    const bytes = new Uint8Array(await new Response(zip).arrayBuffer());
+    const read = await unpack(`CONTREJEU1.${btoa(String.fromCharCode(...bytes))}`);
+    expect(merge(empty, read!)).toEqual({ ...full, history: [] });
+    // Elle refuse un texte sans cette table.
+    expect(await unpack(await pack('j', full))).toMatchObject({ flags: {} });
   });
 
   it('refuse un texte tronqué ou quelconque', async () => {
@@ -59,11 +68,10 @@ describe('réunion de deux progressions', () => {
   it('garde le plus récent de chaque côté', () => {
     const old = reviewCard(undefined, 'x:1', false, 100);
     const recent = reviewCard(old, 'x:1', true, 90_000);
-    const mine = some({ cards: { 'x:1': recent }, flags: { f: { i: 0, t: 50 } }, skills: { mat: { r: 500, n: 1, ok: 0 } }, log: full.log, seen: ['p3'] });
-    const other = some({ cards: { 'x:1': old, y: old }, flags: { f: { i: 1, t: 20 } }, skills: { mat: { r: 650, n: 9, ok: 7 } }, log: full.log, seen: ['p1'] });
+    const mine = some({ cards: { 'x:1': recent }, skills: { mat: { r: 500, n: 1, ok: 0 } }, log: full.log, seen: ['p3'] });
+    const other = some({ cards: { 'x:1': old, y: old }, skills: { mat: { r: 650, n: 9, ok: 7 } }, log: full.log, seen: ['p1'] });
     for (const m of [merge(mine, other), merge(other, mine)]) {
       expect(m.cards).toEqual({ 'x:1': recent, y: old });
-      expect(m.flags).toEqual({ f: { i: 0, t: 50 } });
       expect(m.skills).toEqual({ mat: { r: 650, n: 9, ok: 7 } });
       expect(m.log).toEqual(full.log);
       expect([...m.seen].sort()).toEqual(['p1', 'p3']);

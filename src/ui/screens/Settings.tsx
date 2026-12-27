@@ -7,9 +7,7 @@ import type { Notation } from '../../lib/chess/position';
 import type { EngineLevel } from '../../lib/store/schema';
 import { estimateText } from '../diagnosis';
 import { Button, Note, Page, Section, Segmented } from '../kit';
-import { IconNext } from '../Icons';
 import { back, open } from '../nav';
-import { SortRow } from '../slips';
 import { useApp } from '../useApp';
 
 const MINUTES: readonly (readonly [number, string])[] = [
@@ -49,21 +47,6 @@ export function SettingsPage() {
           <p className="muted">Vaut pour le prochain programme.</p>
           <h3>Notation des coups</h3>
           <Segmented label="Notation des coups" options={NOTATIONS} value={s.notation} onChange={(notation) => updateSettings({ notation })} />
-        </Section>
-        <Section title="Fautes d’inattention">
-          <ul className="link-list">
-            <li>
-              <SortRow />
-            </li>
-            <li>
-              <button type="button" onClick={() => open({ view: 'bouton' })}>
-                <span>
-                  Bouton pendant la partie<small>Marquer la faute au moment où tu la fais</small>
-                </span>
-                <IconNext />
-              </button>
-            </li>
-          </ul>
         </Section>
         <Section title="Analyse Stockfish">
           <Segmented label="Profondeur de l’analyse" options={ENGINES} value={s.engine} onChange={(engine) => updateSettings({ engine })} />

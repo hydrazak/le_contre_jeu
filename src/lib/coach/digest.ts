@@ -5,7 +5,7 @@ import { formatScore } from '../chess/score';
 import { clockText, metricText, num, pct, short, signed, spentText, timeControlText } from '../format';
 import { depthOf, type Level } from '../stats/level';
 import { METRICS } from '../stats/metrics';
-import type { AxisId, Hopeless, Profile } from '../stats/profile';
+import type { Hopeless, Profile } from '../stats/profile';
 import type { Record3 } from '../stats/base';
 import { AXIS_LABEL, CAUSE_LABEL, CLASS_LABEL, END_LABEL, FINALE_LABEL, THEME_LABEL } from '../training/labels';
 import { parseRef, refId, type Plan } from '../training/plan';
@@ -24,7 +24,6 @@ export interface TrainingRecap {
 export interface DigestInput {
   profile: Profile;
   games: ReadonlyMap<string, Game>;
-  /** Sans les erreurs mises de côté, rangées à part dans `aside`. */
   analyses: ReadonlyMap<string, GameAnalysis>;
   /** Parties sur lesquelles porte `profile`. Absent : toutes. */
   scope?: Scope | null;
@@ -102,27 +101,13 @@ export function buildDigest({ profile: p, games, analyses, scope, previous, trai
     p.hopeless.opp.n >= 5 ? `Même situation, adversaires : ${hopelessText(p.hopeless.opp)}` : '',
   ]);
 
-  if (p.aside.n) {
-    const m = p.metrics.inattention;
-    section('Erreurs d’inattention mises de côté par le joueur', [
-      `${p.aside.n} erreurs, ${short(p.aside.loss)} points de chances de gain par partie. Déjà retirées des chantiers, des motifs et des positions ci-dessous ; toujours comptées dans la précision, les gaffes et les fautes.`,
-      `Elles relevaient de : ${Object.entries(p.aside.axes)
-        .sort((a, b) => b[1] - a[1])
-        .map(([k, n]) => `${AXIS_LABEL[k as AxisId]} ${n}`)
-        .join(', ')}.`,
-      m.value !== null
-        ? `Dans les ${m.n} parties triées : ${metricText('inattention', m.value)} par partie${m.trend ? `, dont ${metricText('inattention', m.trend.recent)} sur les ${m.trend.k} dernières et ${metricText('inattention', m.trend.previous)} avant` : ''}.`
-        : '',
-    ]);
-  }
-
   section(
     'Indicateurs (repère = ses adversaires dans les mêmes parties)',
     table(
       ['id', 'sens', 'joueur', 'adversaires', 'dernières parties', 'parties d’avant'],
       METRICS.flatMap((d) => {
         const m = p.metrics[d.id];
-        if (m.value === null || d.id === 'inattention') return [];
+        if (m.value === null) return [];
         const t = m.trend;
         return [
           [

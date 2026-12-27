@@ -22,8 +22,6 @@ export interface Game {
   url: string | null;
   /** Fin de partie, secondes UNIX. */
   t: number;
-  /** Début de partie, secondes UNIX, quand la source le donne. */
-  t0?: number;
   /** Cadence telle que chess.com l'écrit : "600+5", "1/86400"… */
   tc: string;
   /** Temps de départ et incrément, en secondes (0 en correspondance). */
@@ -120,8 +118,6 @@ export interface GameAnalysis {
   /** Nombre d'imprécisions, d'erreurs et de gaffes [moi, adversaire]. */
   counts: { imprecision: [number, number]; erreur: [number, number]; gaffe: [number, number] };
   errs: ErrorRec[];
-  /** Erreurs d'inattention que le joueur a mises de côté, retirées de `errs`. Présent dès que la partie est triée, jamais enregistré. */
-  aside?: ErrorRec[];
 }
 
 export const ANALYSIS_VERSION = 1;

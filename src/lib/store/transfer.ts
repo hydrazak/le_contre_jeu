@@ -1,8 +1,8 @@
 /** Emporter sa progression d'une version de l'app à l'autre : un texte à copier ici, à coller là-bas. */
-import { LIMIT, trimFlags, trimNotes, type Kv, type PlanState } from './schema';
+import { LIMIT, trimNotes, type Kv, type PlanState } from './schema';
 
 /** Ni les réglages, ni la clé API, ni la discussion avec Claude. */
-export const PROGRESS = ['plan', 'runs', 'history', 'cards', 'flags', 'skills', 'seen', 'log', 'notes'] as const;
+export const PROGRESS = ['plan', 'runs', 'history', 'cards', 'skills', 'seen', 'log', 'notes'] as const;
 export type Progress = Pick<Kv, (typeof PROGRESS)[number]>;
 
 const PREFIX = 'CONTREJEU1.';
@@ -13,7 +13,8 @@ async function through(bytes: Uint8Array<ArrayBuffer>, way: CompressionStream | 
 
 /** `user` : pour refuser la progression d'un autre joueur. */
 export async function pack(user: string | null, from: Progress): Promise<string> {
-  const data = Object.fromEntries(PROGRESS.map((k) => [k, from[k]]));
+  // `flags` ne sert plus, mais une app pas encore mise à jour refuse un texte sans cette table.
+  const data = { ...Object.fromEntries(PROGRESS.map((k) => [k, from[k]])), flags: {} };
   const bytes = await through(new TextEncoder().encode(JSON.stringify({ user, ...data })), new CompressionStream('deflate-raw'));
   let text = '';
   for (const b of bytes) text += String.fromCharCode(b);
@@ -28,7 +29,7 @@ export async function unpack(text: string): Promise<(Progress & { user: string |
     const bytes = Uint8Array.from(atob(code), (c) => c.charCodeAt(0));
     const data = JSON.parse(new TextDecoder().decode(await through(bytes, new DecompressionStream('deflate-raw'))));
     const lists = ['history', 'seen', 'log'].every((k) => Array.isArray(data[k]));
-    const maps = ['runs', 'cards', 'flags', 'skills', 'notes'].every((k) => data[k] && typeof data[k] === 'object');
+    const maps = ['runs', 'cards', 'skills', 'notes'].every((k) => data[k] && typeof data[k] === 'object');
     const plan = data.plan === null || (data.plan?.plan?.seances && data.plan.done);
     return lists && maps && plan ? data : null;
   } catch {
@@ -75,7 +76,6 @@ export function merge(mine: Progress, other: Progress): Progress {
       .sort((a, b) => a.plan.at - b.plan.at)
       .slice(-LIMIT.history),
     cards: best(mine.cards, other.cards, (c) => c.last),
-    flags: trimFlags(best(mine.flags, other.flags, (f) => f.t)),
     skills: best(mine.skills as Record<string, NonNullable<Kv['skills'][keyof Kv['skills']]>>, other.skills as never, (s) => s.n),
     seen: [...new Set([...other.seen, ...mine.seen])].slice(-LIMIT.seen),
     log: [...log.values()].sort((a, b) => a.t - b.t).slice(-LIMIT.log),

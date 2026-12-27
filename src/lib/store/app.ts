@@ -14,8 +14,6 @@ import { inClaude } from '../platform';
 import { byTime } from '../stats/base';
 import { levelOf } from '../stats/level';
 import { buildProfile, filterGames, mainClass, type ClassFilter, type Profile } from '../stats/profile';
-import { withoutSlips, type Flag } from '../training/flags';
-import { matchTaps, readTaps, type TapReport } from '../training/taps';
 import { AXIS_LABEL } from '../training/labels';
 import type { BlockType, Plan } from '../training/plan';
 import { rulePlan } from '../training/rules';
@@ -26,7 +24,7 @@ import { reviewCard } from '../training/srs';
 import { startSkill, updateSkill, type Puzzle } from '../training/puzzles';
 import { ANALYSIS_VERSION, type Game, type GameAnalysis, type Theme } from '../types';
 import { accountRepo, deviceRepo, memoryRepo, type Repo } from './repo';
-import { DEFAULT_SETTINGS, EMPTY, LIMIT, NODES, trimFlags, trimNotes, type ChatMessage, type Kv, type PlanState, type Settings } from './schema';
+import { DEFAULT_SETTINGS, EMPTY, LIMIT, NODES, trimNotes, type ChatMessage, type Kv, type PlanState, type Settings } from './schema';
 import { merge, pack, PROGRESS, unpack } from './transfer';
 
 export interface ImportState {
@@ -46,10 +44,7 @@ export interface State extends Kv {
   demo: boolean;
   /** Triées de la plus ancienne à la plus récente. */
   games: Game[];
-  /** Tout ce que Stockfish a trouvé : pour montrer les parties. */
   analyses: ReadonlyMap<string, GameAnalysis>;
-  /** Les mêmes sans les erreurs d'inattention : pour le bilan, les exercices et Claude. */
-  work: ReadonlyMap<string, GameAnalysis>;
   filter: ClassFilter;
   /** Tout l'historique de la cadence étudiée. */
   profile: Profile | null;
@@ -70,7 +65,6 @@ let state: State = {
   demo: false,
   games: [],
   analyses: new Map(),
-  work: new Map(),
   filter: 'toutes',
   profile: null,
   basis: null,
@@ -88,9 +82,7 @@ export function subscribe(listener: () => void): () => void {
 }
 
 function set(patch: Partial<State>): void {
-  const before = state;
   state = { ...state, ...patch };
-  if (state.analyses !== before.analyses || state.flags !== before.flags) state.work = withoutSlips(state.analyses, state.flags);
   for (const l of listeners) l();
 }
 
@@ -199,7 +191,7 @@ export function setQuiet(on: boolean): void {
 
 function profileOf(filter: ClassFilter, since = 0): Profile {
   const at = state.demo ? (state.games.at(-1)?.t ?? now()) + 3600 : now();
-  return buildProfile(state.settings.user ?? '', state.games, state.work, filter, at, since);
+  return buildProfile(state.settings.user ?? '', state.games, state.analyses, filter, at, since);
 }
 
 /** Profil des parties dont s'occupe un programme. */
@@ -227,7 +219,7 @@ const isStarted = ({ plan, done }: PlanState): boolean =>
 
 /**
  * Sans attendre Claude, un programme construit par règles est toujours prêt. Tant que le joueur n'a
- * pas commencé, il s'affine à mesure que les parties sont analysées et que les erreurs sont triées.
+ * pas commencé, il s'affine à mesure que les parties sont analysées.
  */
 function autoPlan(): void {
   const p = state.basis;
@@ -236,8 +228,7 @@ function autoPlan(): void {
   if (current) {
     // Séance ouverte à l'instant ou programme commencé : on n'y touche plus.
     if (quiet || current.plan.source !== 'regles' || isStarted(current)) return;
-    const same = current.plan.filter === p.filter && p.aside.n === (current.plan.aside ?? 0);
-    if (same && p.analysed < current.plan.analysed * 1.4) return;
+    if (current.plan.filter === p.filter && p.analysed < current.plan.analysed * 1.4) return;
   }
   const next = newRulePlan();
   if (next) setPlan(next);
@@ -283,7 +274,7 @@ function study(source: Plan['source']): { profile: Profile; scope: Scope | null;
 function newRulePlan(): PlanState | null {
   const s = study('regles');
   if (!s) return null;
-  const suivi = s.before && followUp(s.before.plan, state.games, state.work);
+  const suivi = s.before && followUp(s.before.plan, state.games, state.analyses);
   return { plan: rulePlan(s.profile, state.settings.minutes, s.scope, suivi), done: {} };
 }
 
@@ -295,7 +286,15 @@ export function setFilter(filter: ClassFilter | null): void {
 
 // ───────────── Démarrage ─────────────
 
-const kept = (kv: Partial<Kv>): Kv => ({ ...EMPTY, ...kv, settings: { ...DEFAULT_SETTINGS, ...kv.settings } });
+/** Les programmes d'une version passée citaient les erreurs mises de côté. Elles comptent de nouveau. */
+const OLD_NOTE = /\s*Sans compter [^.]* mises? de côté\./g;
+
+function kept(kv: Partial<Kv>): Kv {
+  const settings = { ...DEFAULT_SETTINGS, ...kv.settings };
+  if (!kv.plan) return { ...EMPTY, ...kv, plan: null, settings };
+  const axes = kv.plan.plan.axes.map((a) => ({ ...a, constat: a.constat.replace(OLD_NOTE, '') }));
+  return { ...EMPTY, ...kv, plan: { ...kv.plan, plan: { ...kv.plan.plan, axes } }, settings };
+}
 
 function hydrate(saved: { games: Game[]; analyses: GameAnalysis[]; kv: Partial<Kv> }): void {
   set({ ...kept(saved.kv), games: saved.games.sort(byTime), analyses: new Map(saved.analyses.map((a) => [a.id, a])) });
@@ -569,34 +568,6 @@ export function recordAnswer(a: { kind: BlockType; theme: Theme | null; ok: bool
   }
 }
 
-/**
- * Range des erreurs, par « partie:demi-coup » : 1 = inattention, mise de côté ; 0 = à travailler ; null = plus rien.
- * Le bilan et le programme suivent.
- */
-export function sortErrors(marks: Readonly<Record<string, Flag['i'] | null>>): void {
-  const flags = { ...state.flags };
-  const t = now();
-  for (const [id, i] of Object.entries(marks)) {
-    if (i === null) delete flags[id];
-    else flags[id] = { i, t };
-  }
-  save('flags', trimFlags(flags));
-  scheduleProfile();
-}
-
-/**
- * Marques prises pendant les parties : met de côté les erreurs qu'elles désignent. Une erreur déjà triée à la main ne
- * change pas, donc le même fichier peut être relu. `fresh` : celles que cette lecture vient de mettre de côté.
- */
-export function readMarks(text: string): (TapReport & { fresh: string[] }) | null {
-  const taps = readTaps(text);
-  if (!taps.length) return null;
-  const report = matchTaps(taps, state.games, state.analyses);
-  const fresh = report.found.filter((id) => !state.flags[id]);
-  if (fresh.length) sortErrors(Object.fromEntries(fresh.map((id) => [id, 1])));
-  return { ...report, fresh };
-}
-
 /** Classement dans la cadence étudiée, à défaut dans la plus jouée. */
 export const playerRating = (): number => state.profile?.rating ?? 0;
 
@@ -640,7 +611,7 @@ function digestInput(): DigestInput {
   return {
     profile: state.profile!,
     games: new Map(state.games.map((g) => [g.id, g])),
-    analyses: state.work,
+    analyses: state.analyses,
   };
 }
 
@@ -692,7 +663,7 @@ export async function explain(gameId: string, ply: number, o: Streaming): Promis
 /** Récit d'une partie, gardé sous l'identifiant de la partie. */
 export async function review(gameId: string, o: Streaming): Promise<Usage | null> {
   const g = state.games.find((x) => x.id === gameId);
-  const a = state.work.get(gameId);
+  const a = state.analyses.get(gameId);
   if (!state.coach || !g || !a) return null;
   const weak =
     state.plan?.plan.axes.map((x) => `${x.titre} : ${x.constat}`).join('\n') ||

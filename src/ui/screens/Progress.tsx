@@ -14,7 +14,7 @@ import { Status } from '../Status';
 import { useApp } from '../useApp';
 import { FilterPicker, ScreenHead } from './Head';
 
-const MAIN: readonly MetricId[] = ['precision', 'gaffes', 'piecesEnPrise', 'tactiquesRatees', 'tactiquesSubies', 'conversion', 'precisionFinale', 'defaitesTemps', 'inattention'];
+const MAIN: readonly MetricId[] = ['precision', 'gaffes', 'piecesEnPrise', 'tactiquesRatees', 'tactiquesSubies', 'conversion', 'precisionFinale', 'defaitesTemps'];
 
 export function ProgressScreen() {
   const games = useApp((s) => s.games);
@@ -84,7 +84,7 @@ function trendWord(m: MetricValue): string {
 
 function Indicators() {
   const games = useApp((s) => s.games);
-  const work = useApp((s) => s.work);
+  const analyses = useApp((s) => s.analyses);
   const filter = useApp((s) => s.filter);
   const profile = useApp((s) => s.profile);
   const plan = useApp((s) => s.plan?.plan ?? null);
@@ -92,7 +92,7 @@ function Indicators() {
   const ids = [...new Set([...goals.keys(), ...MAIN])].filter((id) => profile && profile.metrics[id].value !== null);
   const [picked, setPicked] = useState<MetricId | null>(null);
   const id = picked && ids.includes(picked) ? picked : ids[0];
-  const rows = useMemo(() => filterGames(games, filter).map((g) => ({ g, a: work.get(g.id) })), [games, work, filter]);
+  const rows = useMemo(() => filterGames(games, filter).map((g) => ({ g, a: analyses.get(g.id) })), [games, analyses, filter]);
   const points = useMemo(() => (id ? perDay(rollingSeries(rows, id)) : []), [rows, id]);
   if (!profile || !id) return null;
   const def = metricDef(id);
@@ -210,7 +210,7 @@ function Programmes() {
 
 function Programme({ state }: { state: PlanState }) {
   const games = useApp((s) => s.games);
-  const work = useApp((s) => s.work);
+  const analyses = useApp((s) => s.analyses);
   const { plan, done } = state;
   return (
     <article className="programme">
@@ -229,7 +229,7 @@ function Programme({ state }: { state: PlanState }) {
         </thead>
         <tbody>
           {plan.axes.map((a) => {
-            const now = metricSince(plan, a.mesure, games, work);
+            const now = metricSince(plan, a.mesure, games, analyses);
             const from = plan.depart[a.mesure];
             return (
               <tr key={a.axe}>

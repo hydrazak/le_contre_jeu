@@ -19,8 +19,6 @@ export type Overlay =
   | { view: 'partie'; id: string; ply?: number }
   | { view: 'entrainement'; run: TrainingRun }
   | { view: 'finales' }
-  | { view: 'tri' }
-  | { view: 'bouton' }
   | { view: 'import' }
   | { view: 'reglages' };
 

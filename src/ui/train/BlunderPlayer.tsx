@@ -9,7 +9,6 @@ import type { Mark } from '../board/marks';
 import { ExplainError } from '../Claude';
 import { Button } from '../kit';
 import { Reasons } from '../Reasons';
-import { SlipButton } from '../slips';
 import { useApp, useLater } from '../useApp';
 import { LineBar } from './LineBar';
 import { moveText, playOn, spotAt } from './spot';
@@ -101,7 +100,6 @@ export function BlunderPlayer({
           {why ? (
             <>
               <Reasons why={why} />
-              <SlipButton gameId={game.id} ply={ply} />
               <ExplainError gameId={game.id} ply={ply} />
             </>
           ) : (

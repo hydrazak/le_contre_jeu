@@ -42,8 +42,8 @@ export function nextSession(plan: Plan, done: Readonly<Record<number, unknown>>,
 }
 
 /**
- * Prépare la reprise. Ce qui reste à faire doit encore avoir un sens : une erreur mise de côté ou une partie disparue
- * entre-temps saute. Ce qui est fait ne bouge pas, donc chaque réponse garde son rang.
+ * Prépare la reprise. Ce qui reste à faire doit encore avoir un sens : une erreur ou une partie disparue entre-temps
+ * saute. Ce qui est fait ne bouge pas, donc chaque réponse garde son rang.
  */
 export function reviveRun(run: OpenRun, games: readonly Game[], analyses: ReadonlyMap<string, GameAnalysis>): OpenRun {
   const known = new Set(games.map((g) => g.id));

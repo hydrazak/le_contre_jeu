@@ -33,12 +33,6 @@ function versus(p: Profile, id: MetricId, mine: (v: string) => string, theirs: (
 
 const keep = (xs: (string | null | undefined | false)[]): string[] => xs.filter((x): x is string => !!x);
 
-/** Les chiffres d'un chantier ne comptent pas les erreurs mises de côté : on le dit. */
-const withoutAside = (p: Profile, axis: AxisId): string | false => {
-  const n = p.aside.axes[axis] ?? 0;
-  return n > 0 && `Sans compter ${plural(n, 'erreur d’inattention mise', 'erreurs d’inattention mises')} de côté.`;
-};
-
 export function axisFacts(p: Profile, axis: AxisId): string[] {
   const themes = axisThemes(p, axis);
   const top = themes[0];
@@ -55,7 +49,6 @@ export function axisFacts(p: Profile, axis: AxisId): string[] {
           (v) => `contre ${v} pour tes adversaires`,
         ),
         main && total >= 6 && `Dans ${pct((100 * main[1]) / total)} des cas, ${CAUSE_TEXT[main[0]]}.`,
-        withoutAside(p, axis),
       ]);
     }
     case 'tactique': {
@@ -69,7 +62,6 @@ export function axisFacts(p: Profile, axis: AxisId): string[] {
         ),
         named.length > 0 &&
           `Motifs qui te coûtent le plus : ${named.map((t) => `${THEME_PLURAL[t.theme].toLowerCase()} (${num(t.n)})`).join(', ')}.`,
-        withoutAside(p, axis),
       ]);
     }
     case 'mat': {
@@ -85,7 +77,6 @@ export function axisFacts(p: Profile, axis: AxisId): string[] {
           ),
         against > 0 && `${plural(against, 'attaque décisive permise', 'attaques décisives permises')} contre ton roi.`,
         missed > 0 && `${plural(missed, 'mat ou attaque manqué', 'mats ou attaques manqués')} contre le roi adverse.`,
-        withoutAside(p, axis),
       ]);
     }
     case 'ouverture': {
@@ -166,8 +157,6 @@ export function axisFacts(p: Profile, axis: AxisId): string[] {
 export function strengths(p: Profile): string[] {
   const out: { text: string; w: number }[] = [];
   const ahead = (id: MetricId, gap: number, text: (mine: string, ref: string) => string): void => {
-    // Mes erreurs mises de côté ne comptent pas, les leurs si : la comparaison ne serait pas juste.
-    if (p.aside.n && (id === 'piecesEnPrise' || id === 'tactiquesRatees' || id === 'tactiquesSubies')) return;
     const m = p.metrics[id];
     if (m.value === null || m.ref === null || m.n < 10) return;
     const up = id === 'conversion' || id.startsWith('precision');

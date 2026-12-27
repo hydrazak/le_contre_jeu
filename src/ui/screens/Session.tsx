@@ -17,7 +17,6 @@ import { IconCheck, IconNext } from '../Icons';
 import { Button, Meter, Section } from '../kit';
 import { goTab, open } from '../nav';
 import { NextDiagnosis } from '../NextDiagnosis';
-import { SortRow } from '../slips';
 import { Status } from '../Status';
 import { playOn, spotAt } from '../train/spot';
 import { useApp } from '../useApp';
@@ -30,18 +29,17 @@ function useStarted(index: number): OpenRun | null {
   const plan = useApp((s) => s.plan?.plan.id);
   const saved = useApp((s) => s.runs[index]);
   const games = useApp((s) => s.games);
-  const work = useApp((s) => s.work);
+  const analyses = useApp((s) => s.analyses);
   return useMemo(() => {
     if (!saved || saved.plan !== plan) return null;
-    const run = reviveRun(saved, games, work);
+    const run = reviveRun(saved, games, analyses);
     return run.blocks.length ? run : null;
-  }, [plan, saved, games, work]);
+  }, [plan, saved, games, analyses]);
 }
 
 export function SessionScreen() {
   const state = useApp((s) => s.plan);
   const runs = useApp((s) => s.runs);
-  const aside = useApp((s) => s.basis?.aside.n ?? 0);
   const notation = useApp((s) => s.settings.notation);
   const puzzles = usePuzzles();
   const [picked, setPicked] = useState<number | null>(null);
@@ -67,7 +65,7 @@ export function SessionScreen() {
   const spot = view && (run?.game?.moves ?? []).reduce(playOn, { fen: view.fen, last: view.last });
   const length = session.blocs.reduce((s, b) => s + b.minutes, 0);
   const fresh = newGamesSince(plan.lastGame).length;
-  const stale = planIsStale(plan, fresh, finished, nowS(), aside);
+  const stale = planIsStale(plan, fresh, finished, nowS());
   const launch = (list: Block[], resume?: OpenRun): void =>
     open({ view: 'entrainement', run: { titre: `Séance ${index + 1}`, blocks: list, session: { plan: plan.id, index }, resume } });
   const start = (): void => {
@@ -125,7 +123,7 @@ export function SessionScreen() {
             ))}
           </ul>
           {run && at > 0 && at < items.length && (
-            <Button kind="plain" onClick={() => launch(reviveRun({ ...run, results: {}, game: undefined }, getState().games, getState().work).blocks)}>
+            <Button kind="plain" onClick={() => launch(reviveRun({ ...run, results: {}, game: undefined }, getState().games, getState().analyses).blocks)}>
               Recommencer au début
             </Button>
           )}
@@ -134,10 +132,7 @@ export function SessionScreen() {
 
       {stale && !complete && (
         <div className="callout">
-          <p>
-            {fresh >= 5 ? `Tu as joué ${plural(fresh, 'partie')} depuis ce programme.` : 'Ton tri a changé le bilan depuis ce programme.'} Un nouveau
-            diagnostic dira ce qui a changé.
-          </p>
+          <p>Tu as joué {plural(fresh, 'partie')} depuis ce programme. Un nouveau diagnostic dira ce qui a changé.</p>
           <Button kind="secondary" onClick={() => goTab('bilan')}>
             Voir le bilan
           </Button>
@@ -202,15 +197,12 @@ function blockState(b: Block, made: number): string {
 function FreeTraining({ start, ready }: { ready: boolean; start: (titre: string, theme: Theme | null, type: 'puzzles' | 'revision' | 'gaffe') => void }) {
   const cards = useApp((s) => s.cards);
   const profile = useApp((s) => s.profile);
-  const work = useApp((s) => s.work);
-  const due = dueCards({ cards, analyses: work, now: nowS() }).length;
+  const analyses = useApp((s) => s.analyses);
+  const due = dueCards({ cards, analyses, now: nowS() }).length;
   const weak = (profile?.themes ?? []).filter((t) => PUZZLE_THEMES.includes(t.theme) && t.theme !== 'calcul').slice(0, 4);
   return (
     <Section title="En plus du programme">
       <ul className="link-list">
-        <li>
-          <SortRow />
-        </li>
         <li>
           <button type="button" disabled={!ready} onClick={() => start('Révisions', null, 'revision')}>
             <span>
@@ -255,17 +247,17 @@ function FreeTraining({ start, ready }: { ready: boolean; start: (titre: string,
 /** La plus grosse erreur trouvée jusqu'ici : montre tout de suite à quoi sert l'analyse. */
 function useWorst(): { g: Game; e: ErrorRec } | null {
   const games = useApp((s) => s.games);
-  const work = useApp((s) => s.work);
+  const analyses = useApp((s) => s.analyses);
   const level = useApp((s) => s.profile?.level ?? 'avance');
   return useMemo(() => {
     let worst: { g: Game; e: ErrorRec } | null = null;
     for (const g of games) {
-      for (const e of work.get(g.id)?.errs ?? []) {
+      for (const e of analyses.get(g.id)?.errs ?? []) {
         if (e.side === g.side && e.best !== e.played && (!worst || e.drop > worst.e.drop) && inReach(level, g, e)) worst = { g, e };
       }
     }
     return worst;
-  }, [games, work, level]);
+  }, [games, analyses, level]);
 }
 
 /** Pas encore assez de parties analysées pour un programme. */

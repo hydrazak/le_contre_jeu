@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Game, GameAnalysis } from '../src/lib/types';
 import { deviceRepo, accountRepo, type Repo } from '../src/lib/store/repo';
 import { DEFAULT_SETTINGS, type PlanState } from '../src/lib/store/schema';
-import { errorsOf } from '../src/lib/stats/metrics';
 import { buildProfile } from '../src/lib/stats/profile';
 import { rulePlan } from '../src/lib/training/rules';
 import type { Block } from '../src/lib/training/session';
@@ -89,21 +88,23 @@ describe('séance commencée', () => {
 
   it('protège le programme automatique dès le premier exercice', async () => {
     const app = await launch();
-    const before = id(app);
-    const slips = demo.games.flatMap((g) => errorsOf(g, demoAnalyses.get(g.id)!, 0).map((e) => `${g.id}:${e.ply}`)).slice(0, 20);
-    // Pas commencé : trier ses erreurs refait le programme.
+    const { plan } = app.getState().plan!;
+    const length = (): number => app.getState().plan!.plan.seances[0].blocs.reduce((s, b) => s + b.minutes, 0);
+    // Pas commencé : une autre durée ou une autre cadence refait le programme.
+    const short = length();
+    app.updateSettings({ minutes: 45 });
+    expect(length()).toBeGreaterThan(short);
     at(demoNow + 60);
-    app.sortErrors(Object.fromEntries(slips.map((s) => [s, 1])));
-    app.setFilter(null);
-    const next = id(app);
-    expect(next).not.toBe(before);
-    // Commencé, même sans séance terminée : plus rien n'y touche, ni le tri, ni la durée.
+    app.setFilter('toutes');
+    const next = app.getState().plan!.plan;
+    expect(next).toMatchObject({ filter: 'toutes' });
+    expect(next.id).not.toBe(plan.id);
+    // Commencé, même sans séance terminée : plus rien n'y touche.
     train(app, 0, 1);
     at(demoNow + 120);
-    app.sortErrors(Object.fromEntries(slips.map((s) => [s, 0])));
-    app.setFilter(null);
-    app.updateSettings({ minutes: 45 });
-    expect(id(app)).toBe(next);
+    app.updateSettings({ minutes: 10 });
+    app.setFilter('rapid');
+    expect(app.getState().plan!.plan).toBe(next);
     expect(app.getState().runs[0].results).toEqual({ 0: true });
   });
 
@@ -119,6 +120,25 @@ describe('séance commencée', () => {
     expect(app.getState().runs).toEqual({});
     expect(app.getState().plan!.done).toEqual({});
     expect(app.getState().history.map((p) => p.plan.id)).toEqual([old]);
+  });
+});
+
+describe('sauvegarde d’une version passée', () => {
+  it('fait revenir les erreurs mises de côté, sans toucher à la progression', async () => {
+    const repo = deviceRepo();
+    await seed(repo);
+    const full = buildProfile(demo.user, demo.games, demoAnalyses, 'rapid', demoNow);
+    const { axes, ...rest } = rulePlan(full, 20);
+    const noted = axes.map((a) => ({ ...a, constat: `${a.constat} Sans compter 3 erreurs d’inattention mises de côté.` }));
+    const done = { 0: { at: demoNow, ok: 3, n: 4 } };
+    const runs = { 1: { plan: rest.id, blocks: block(4), results: answers(2), t: demoNow } };
+    const flags = Object.fromEntries(demo.analyses.flatMap((a) => a.errs.map((e) => [`${a.id}:${e.ply}`, { i: 1, t: 1 }])));
+    const old = { plan: { plan: { ...rest, aside: 3, axes: noted }, done }, runs, flags };
+    for (const [k, v] of Object.entries(old)) await repo.putKv(k as 'plan', v as unknown as PlanState);
+    const { plan, profile, ...state } = (await launch()).getState();
+    expect(plan).toEqual({ plan: { ...rest, aside: 3, axes }, done });
+    expect(state.runs).toEqual(runs);
+    expect(profile).toEqual(full);
   });
 });
 

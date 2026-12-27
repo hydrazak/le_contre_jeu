@@ -23,7 +23,7 @@ import {
   type Rhythm,
 } from './base';
 import { inReach, levelOf, type Level } from './level';
-import { METRICS, computeMetric, errorsOf, everyError, hadWinning, hasteLimit, type MetricId, type MetricValue, type Played } from './metrics';
+import { METRICS, computeMetric, errorsOf, hadWinning, hasteLimit, type MetricId, type MetricValue, type Played } from './metrics';
 
 export type ClassFilter = TimeClass | 'toutes';
 
@@ -154,8 +154,6 @@ export interface Profile {
   finales: FinaleStat[];
   phaseLoss: Record<Phase, { me: number; opp: number }>;
   pace: Pace | null;
-  /** Erreurs d'inattention mises de côté : nombre, points perdus par partie, répartition par chantier. */
-  aside: { n: number; loss: number; axes: Partial<Record<AxisId, number>> };
   hopeless: { me: Hopeless; opp: Hopeless };
   ends: ReturnType<typeof endings>;
   rhythm: Rhythm;
@@ -216,8 +214,6 @@ function axisLoss(axis: AxisId, { g, a }: Deep, who: 0 | 1): number {
   if (axis === 'conversion') {
     // Écart entre une position gagnante et le résultat obtenu.
     if (!hadWinning(g, a, who)) return 0;
-    // La victoire n'a filé que par inattention : il n'y a rien à travailler ici.
-    if (who === 0 && a.aside?.some(threwAway) && !errorsOf(g, a, 0).some(threwAway)) return 0;
     const score = who === 0 ? g.score : 1 - g.score;
     return Math.max(0, 90 - 100 * score);
   }
@@ -301,20 +297,6 @@ function reachShare(deep: readonly Deep[], level: Level): number | null {
   return all ? (100 * near) / all : null;
 }
 
-function asideStats(deep: readonly Deep[]): Profile['aside'] {
-  const out: Profile['aside'] = { n: 0, loss: 0, axes: {} };
-  for (const { a } of deep) {
-    for (const e of a.aside ?? []) {
-      if (!serious(e)) continue;
-      const axis = axisOf(e.theme);
-      out.n++;
-      out.loss += e.drop / deep.length;
-      out.axes[axis] = (out.axes[axis] ?? 0) + 1;
-    }
-  }
-  return out;
-}
-
 /** Que deviennent les parties presque perdues ? Moi, puis mes adversaires. */
 function hopelessStats(deep: readonly Deep[]): Profile['hopeless'] {
   const of = (who: 0 | 1): Hopeless => {
@@ -356,7 +338,7 @@ function openingSlips(g: Game, a: GameAnalysis): Slip[] {
     const pos = Chess.default();
     for (let k = 0; k < Math.min(moves.length, 20); k++) {
       const uci = moves[k];
-      if (sideAt(k) === g.side && a.best[k] && a.best[k] !== uci && !a.aside?.some((e) => e.ply === k)) {
+      if (sideAt(k) === g.side && a.best[k] && a.best[k] !== uci) {
         const drop = myWin(g, a.ev[k]) - myWin(g, a.ev[k + 1]);
         if (drop >= 6) list.push({ ply: k, drop, key: `${epdOf(pos)}|${uci}` });
       }
@@ -473,7 +455,7 @@ function paceStats(deep: readonly Deep[]): Pace | null {
   let tightErrs = 0;
   for (const { g, a } of deep) {
     if (!g.clk || !g.base) continue;
-    const wrong = new Set(everyError(g, a, 0).filter(serious).map((e) => e.ply));
+    const wrong = new Set(errorsOf(g, a, 0).filter(serious).map((e) => e.ply));
     // Les 8 premiers coups sont de la théorie : les jouer vite est normal.
     for (let k = 16 + (g.side === 'w' ? 0 : 1); k < g.clk.length; k += 2) {
       const s = Math.max(0, (g.clk[k - 2] + g.inc * 10 - g.clk[k]) / 10);
@@ -570,7 +552,6 @@ export function buildProfile(
     finales: finaleStats(deep),
     phaseLoss,
     pace: paceStats(deep),
-    aside: asideStats(deep),
     hopeless: hopelessStats(deep),
     ends: endings(games),
     rhythm: rhythm(games),

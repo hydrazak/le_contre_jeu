@@ -49,8 +49,6 @@ export interface Plan {
   analysed: number;
   /** Date de la partie la plus récente prise en compte. */
   lastGame: number;
-  /** Erreurs d'inattention mises de côté au moment du diagnostic. */
-  aside?: number;
   titre: string;
   resume: string;
   forces: string[];
@@ -69,7 +67,7 @@ export function parseRef(id: string): { gameId: string; ply: number } {
   return { gameId: id.slice(0, i), ply: Number(id.slice(i + 1)) };
 }
 
-/** Un nouveau diagnostic vaut le coup après une semaine, une vingtaine de parties, ou un tri qui change la donne. */
-export function planIsStale(plan: Plan, newGames: number, done: number, now: number, aside = 0): boolean {
-  return newGames >= 20 || done >= plan.seances.length || (now - plan.at > 7 * 86400 && newGames >= 5) || Math.abs(aside - (plan.aside ?? 0)) >= 12;
+/** Un nouveau diagnostic vaut le coup après une semaine ou une vingtaine de parties. */
+export function planIsStale(plan: Plan, newGames: number, done: number, now: number): boolean {
+  return newGames >= 20 || done >= plan.seances.length || (now - plan.at > 7 * 86400 && newGames >= 5);
 }

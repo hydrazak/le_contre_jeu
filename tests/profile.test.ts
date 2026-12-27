@@ -40,9 +40,7 @@ describe('profil', () => {
   });
 
   it('calcule chaque indicateur dans son échelle', () => {
-    // Les inattentions n'existent que dans les parties triées par le joueur.
-    expect(profile.metrics.inattention.value).toBeNull();
-    for (const d of METRICS.filter((x) => x.id !== 'inattention')) {
+    for (const d of METRICS) {
       const m = profile.metrics[d.id];
       expect(m.value, d.id).not.toBeNull();
       expect(m.value!).toBeGreaterThanOrEqual(0);

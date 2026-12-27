@@ -11,8 +11,6 @@ import { ProgressScreen } from './screens/Progress';
 import { ReportScreen } from './screens/Report';
 import { SessionScreen } from './screens/Session';
 import { SettingsPage } from './screens/Settings';
-import { SortPage } from './screens/Sort';
-import { TapsPage } from './screens/Taps';
 import { Welcome } from './screens/Welcome';
 import { Trainer } from './train/Trainer';
 import { useApp, useWakeLock } from './useApp';
@@ -41,10 +39,6 @@ function Overlaid({ top }: { top: Overlay }) {
       return <Trainer run={top.run} />;
     case 'finales':
       return <DrillsPage />;
-    case 'tri':
-      return <SortPage />;
-    case 'bouton':
-      return <TapsPage />;
     case 'import':
       return <ImportPage />;
     case 'reglages':

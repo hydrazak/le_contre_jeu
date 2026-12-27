@@ -39,7 +39,6 @@ export interface SessionContext {
   /** Mauvais coups d'ouverture répétés sur tout l'historique, pour compléter ceux de `profile`. */
   habits?: readonly RepeatedMistake[];
   games: readonly Game[];
-  /** Sans les erreurs d'inattention mises de côté. */
   analyses: ReadonlyMap<string, GameAnalysis>;
   cards: Readonly<Record<string, Card>>;
   skills: Partial<Record<Theme, Skill>>;
