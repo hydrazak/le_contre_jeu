@@ -1,63 +1,12 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it, vi } from 'vitest';
-import type { Db, DocSnapshot } from '../src/lib/platform';
 import { accountRepo, batches, deviceRepo } from '../src/lib/store/repo';
 import { AnalysisQueue, poolSize, type QueueState } from '../src/lib/analysis/queue';
 import type { Engine, Line } from '../src/lib/engine/uci';
 import type { GameAnalysis } from '../src/lib/types';
 import { trimNotes } from '../src/lib/store/schema';
+import { fakeDb } from './fakeDb';
 import { demo } from './helpers';
-
-/** Base claude.ai simulée : mêmes règles de chemins et de taille. */
-function fakeDb() {
-  const docs = new Map<string, Record<string, unknown>>();
-  let writing = 0;
-  const log: string[] = [];
-  const snap = (path: string): DocSnapshot => ({
-    id: path.split('/').pop()!,
-    exists: docs.has(path),
-    data: () => Object.freeze(docs.get(path)) as Record<string, unknown> | undefined,
-    metadata: { fromCache: false },
-  });
-  const db: Db = {
-    doc(path) {
-      if (path.split('/').length % 2) throw new TypeError(`document : ${path}`);
-      return {
-        get: async () => snap(path),
-        async set(value) {
-          expect(JSON.stringify(value).length).toBeLessThan(256 * 1024);
-          writing++;
-          log.push(path);
-          await new Promise((r) => setTimeout(r, 2));
-          docs.set(path, structuredClone(value));
-          writing--;
-        },
-        delete: async () => void docs.delete(path),
-      };
-    },
-    collection(path) {
-      if (path.split('/').length % 2 === 0) throw new TypeError(`collection : ${path}`);
-      let after = '';
-      let max = 1000;
-      const q = {
-        where: (_f: string, _op: string, v: unknown) => ((after = v as string), q),
-        orderBy: () => q,
-        limit: (n: number) => ((max = n), q),
-        get: async () => ({
-          docs: [...docs.keys()]
-            .filter((k) => k.startsWith(`${path}/`) && k.split('/').length === path.split('/').length + 1)
-            .filter((k) => !after || (docs.get(k)!.k as string) > after)
-            .sort()
-            .slice(0, max)
-            .map(snap),
-          metadata: { fromCache: false },
-        }),
-      };
-      return q;
-    },
-  };
-  return { db, docs, log, busy: () => writing };
-}
 
 const byId = <T extends { id: string }>(list: T[]) => [...list].sort((a, b) => a.id.localeCompare(b.id));
 

@@ -3,6 +3,7 @@ import { uiEngine } from '../../lib/engine/browser';
 import { fenOf } from '../../lib/chess/position';
 import { num, plural } from '../../lib/format';
 import { ENGINE_MIN, Playout, type Outcome, type PlayoutSetup } from '../../lib/training/playout';
+import type { OpenGame } from '../../lib/training/run';
 import { Board } from '../board/Board';
 import type { Mark } from '../board/marks';
 import { Button, Note } from '../kit';
@@ -16,6 +17,8 @@ export function PlayoutPlayer({
   title,
   idea,
   extra,
+  saved,
+  onProgress,
   onResult,
   onNext,
 }: {
@@ -23,20 +26,27 @@ export function PlayoutPlayer({
   title: string;
   idea: string;
   extra?: ReactNode;
+  /** Partie laissée en cours, à reprendre. */
+  saved?: OpenGame;
+  /** À chaque coup, tant que l'exercice n'est ni réussi ni raté. */
+  onProgress?: (game: OpenGame) => void;
   onResult: (ok: boolean) => void;
   onNext: () => void;
 }) {
   const notation = useApp((s) => s.settings.notation);
   const alive = useAlive();
   const game = useRef<Playout | null>(null);
-  if (!game.current || game.current.setup !== setup) game.current = new Playout(setup, uiEngine());
+  if (!game.current || game.current.setup !== setup) {
+    game.current = new Playout(setup, uiEngine());
+    if (saved) game.current.resume(saved.moves);
+  }
   const p = game.current;
   const [, redraw] = useState(0);
   const [busy, setBusy] = useState(true);
   const [outcome, setOutcome] = useState<Outcome>({ state: 'encours' });
   const [hint, setHint] = useState<string | null>(null);
   const [broken, setBroken] = useState(false);
-  const clean = useRef(true);
+  const clean = useRef(saved?.clean ?? true);
   const answered = useRef(false);
 
   const result = (ok: boolean): void => {
@@ -45,8 +55,14 @@ export function PlayoutPlayer({
     onResult(ok);
   };
 
+  /** Une fois la réponse donnée, la partie n'est plus à reprendre. */
+  const keep = (): void => {
+    if (!answered.current) onProgress?.({ moves: [...p.moves], clean: clean.current });
+  };
+
   const settle = (o: Outcome): void => {
     setOutcome(o);
+    if (o.state === 'encours') keep();
     if (o.state === 'reussi') result(clean.current);
     if (o.state === 'rate') {
       clean.current = false;
@@ -120,6 +136,7 @@ export function PlayoutPlayer({
               onClick={() => {
                 clean.current = false;
                 setHint(p.hint());
+                keep();
               }}
             >
               Indice

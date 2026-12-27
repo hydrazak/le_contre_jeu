@@ -9,6 +9,8 @@ import type { AxisId, Hopeless, Profile } from '../stats/profile';
 import type { Record3 } from '../stats/base';
 import { AXIS_LABEL, CAUSE_LABEL, CLASS_LABEL, END_LABEL, FINALE_LABEL, THEME_LABEL } from '../training/labels';
 import { parseRef, refId, type Plan } from '../training/plan';
+import type { Scope } from '../training/scope';
+import { ENOUGH, metricSince } from '../training/since';
 
 export interface TrainingRecap {
   /** Séances terminées du programme précédent. */
@@ -24,6 +26,9 @@ export interface DigestInput {
   games: ReadonlyMap<string, Game>;
   /** Sans les erreurs mises de côté, rangées à part dans `aside`. */
   analyses: ReadonlyMap<string, GameAnalysis>;
+  /** Parties sur lesquelles porte `profile`. Absent : toutes. */
+  scope?: Scope | null;
+  /** Dernier programme dont le joueur a fait au moins une séance. */
   previous?: Plan | null;
   training?: TrainingRecap | null;
 }
@@ -61,7 +66,12 @@ const hopelessText = (h: Hopeless): string =>
 
 const table = (head: string[], rows: string[][]): string => [head, ...rows].map((r) => r.join(' | ')).join('\n');
 
-export function buildDigest({ profile: p, games, analyses, previous, training }: DigestInput): string {
+const periodText = (s: Scope): string =>
+  `Période étudiée : seulement ses parties récentes, ${
+    s.kind === 'nouvelles' ? 'toutes jouées' : s.fresh ? `dont ${s.fresh} jouées` : 'aucune jouée'
+  } depuis le programme précédent. Tout ce qui suit ne porte que sur elles.`;
+
+export function buildDigest({ profile: p, games, analyses, scope, previous, training }: DigestInput): string {
   const out: string[] = [];
   const section = (title: string, body: string | string[]): void => {
     const text = Array.isArray(body) ? body.filter(Boolean).join('\n') : body;
@@ -74,6 +84,7 @@ export function buildDigest({ profile: p, games, analyses, previous, training }:
         `${CLASS_LABEL[r.cls]} : ${r.current} (record ${r.best}), ${r.games} parties classées${r.d30 !== null ? `, ${signed(r.d30)} sur 30 jours` : ''}${r.d90 !== null ? `, ${signed(r.d90)} sur 90 jours` : ''}`,
     ),
     `Cadence étudiée : ${CLASS_LABEL[p.filter]}. ${p.games} parties du ${iso(p.from)} au ${iso(p.to)}, dont ${p.analysed} analysées par Stockfish.`,
+    scope ? periodText(scope) : '',
     p.rating > 0 ? `Niveau : ${LEVEL_TEXT[p.level]}${p.reach !== null ? ` (${pct(p.reach)} du terrain qu’il perd)` : ''}.` : '',
   ]);
 
@@ -211,9 +222,10 @@ export function buildDigest({ profile: p, games, analyses, previous, training }:
     section('Programme précédent', [
       `Fait le ${iso(previous.at)} : « ${previous.titre} »`,
       ...previous.axes.map((a) => {
-        const now = p.metrics[a.mesure];
+        const now = metricSince(previous, a.mesure, [...games.values()], analyses);
         const from = previous.depart[a.mesure];
-        return `${AXIS_LABEL[a.axe]} (id ${a.axe}) : ${a.mesure} partait de ${from !== undefined ? metricText(a.mesure, from) : '—'}, objectif ${metricText(a.mesure, a.cible)}, aujourd’hui ${now.trend ? metricText(a.mesure, now.trend.recent) : now.value !== null ? metricText(a.mesure, now.value) : '—'}`;
+        const text = now.value !== null && now.n >= ENOUGH ? `${metricText(a.mesure, now.value)} sur les ${now.n} parties jouées depuis` : 'trop peu de parties depuis pour mesurer';
+        return `${AXIS_LABEL[a.axe]} (id ${a.axe}) : ${a.mesure} partait de ${from !== undefined ? metricText(a.mesure, from) : '—'}, objectif ${metricText(a.mesure, a.cible)}, ${text}`;
       }),
       training
         ? `Entraînement fait depuis : ${training.sessions} séances sur ${previous.seances.length}, révisions réussies ${training.reviews[0]}/${training.reviews[1]}${Object.entries(training.puzzles)

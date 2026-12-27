@@ -7,6 +7,7 @@ import type { ClassFilter } from '../stats/profile';
 import type { Flags } from '../training/flags';
 import type { BlockType, Plan } from '../training/plan';
 import type { Skill } from '../training/puzzles';
+import type { OpenRun } from '../training/run';
 import type { Card } from '../training/srs';
 
 export type EngineLevel = 'rapide' | 'approfondie';
@@ -74,6 +75,8 @@ export interface Kv {
   settings: Settings;
   sync: SyncState & { at: number };
   plan: PlanState | null;
+  /** Séances commencées, par rang dans le programme. */
+  runs: Record<number, OpenRun>;
   history: PlanState[];
   cards: Record<string, Card>;
   /** Erreurs triées : inattention, ou à travailler. */
@@ -89,6 +92,7 @@ export const EMPTY: Kv = {
   settings: DEFAULT_SETTINGS,
   sync: { months: {}, at: 0 },
   plan: null,
+  runs: {},
   history: [],
   cards: {},
   flags: {},

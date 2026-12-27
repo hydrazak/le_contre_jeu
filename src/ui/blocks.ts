@@ -32,9 +32,11 @@ export function usePuzzles(): readonly Puzzle[] | null {
 
 export function makeBlocks(session: PlanSession, puzzles: readonly Puzzle[], seed: string): Block[] {
   const s = getState();
-  if (!s.profile) return [];
+  if (!s.profile || !s.basis) return [];
   const ctx: SessionContext = {
-    profile: s.profile,
+    profile: s.basis,
+    since: s.plan?.plan.filter === s.filter ? s.plan.plan.scope?.from : undefined,
+    habits: s.profile.repeated,
     games: s.games,
     analyses: s.work,
     cards: s.cards,
@@ -49,15 +51,15 @@ export function makeBlocks(session: PlanSession, puzzles: readonly Puzzle[], see
   return buildBlocks(session, ctx).filter((b) => b.exercises.length);
 }
 
-/** Blocs d'une séance du programme : stables tant qu'on ne s'est pas entraîné entre-temps. */
-export function useBlocks(index: number, puzzles: readonly Puzzle[] | null): Block[] | null {
+/** Blocs d'une séance du programme : stables tant qu'on ne s'est pas entraîné entre-temps. `null` : rien à préparer. */
+export function useBlocks(index: number | null, puzzles: readonly Puzzle[] | null): Block[] | null {
   const plan = useApp((s) => s.plan);
   const cards = useApp((s) => s.cards);
   const seen = useApp((s) => s.seen);
   const flags = useApp((s) => s.flags);
   return useMemo(() => {
-    const session = plan?.plan.seances[index];
-    if (!session || !puzzles) return null;
+    const session = index === null ? undefined : plan?.plan.seances[index];
+    if (!plan || !session || !puzzles) return null;
     return makeBlocks(session, puzzles, `${plan.plan.id}:${index}:${Object.keys(plan.done).length}`);
     // Les cartes, le tri et les exercices déjà vus changent le contenu, pas l'analyse en cours.
   }, [plan, index, puzzles, cards, seen, flags]);
@@ -102,7 +104,7 @@ export function previewOf(x: Exercise, notation: Notation): Preview {
       return {
         ...spot,
         side: g.side,
-        marks: [{ kind: 'arrow', uci: e.played, tone: 'red' }],
+        marks: [],
         text: `${turnText(spot.fen)}. Tu as joué ${moveText(spot.fen, e.played, notation)} ${whenAgainst(g)}. Trouve mieux.`,
       };
     }
@@ -128,7 +130,7 @@ export function previewOf(x: Exercise, notation: Notation): Preview {
       return {
         ...spot,
         side: m.side,
-        marks: [{ kind: 'arrow', uci: m.played, tone: 'red' }],
+        marks: [],
         text: `${openingText(m, notation)}, tu as joué ${m.n} fois ${moveText(spot.fen, m.played, notation)}. Trouve mieux.`,
       };
     }

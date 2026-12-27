@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { canSync, connect, leaveDemo, sync, updateSettings, wipe } from '../../lib/store/app';
+import { useEffect, useState } from 'react';
+import { canSync, connect, exportProgress, getState, importProgress, leaveDemo, sync, updateSettings, wipe } from '../../lib/store/app';
 import { MODELS } from '../../lib/coach/models';
 import { ago, plural } from '../../lib/format';
 import { inClaude } from '../../lib/platform';
@@ -73,6 +73,7 @@ export function SettingsPage() {
               : 'Plus fine sur les petites erreurs, environ deux fois plus longue. Vaut pour les parties pas encore analysées.'}
           </p>
         </Section>
+        {!demo && <Transfer />}
         {!demo && <Erase />}
         <Credits />
       </div>
@@ -172,6 +173,64 @@ function ClaudeKey() {
         {model.hint}. Un diagnostic coûte {estimateText(model.id)}, une explication beaucoup moins.
         {model.fallback && ' Si ce modèle refuse une demande, un autre modèle de Claude prend le relais.'}
       </p>
+    </Section>
+  );
+}
+
+const IMPORTED = {
+  illisible: 'Ce texte n’est pas une progression complète. Recopie-le en entier.',
+  autre: 'Cette progression appartient à un autre pseudo.',
+};
+
+/** Emporter sa progression vers l'autre version de l'app, ou vers un autre appareil. */
+function Transfer() {
+  // Prête d'avance : le presse-papiers n'accepte qu'une copie faite pendant le toucher.
+  const [code, setCode] = useState('');
+  const [copied, setCopied] = useState<boolean | null>(null);
+  const [text, setText] = useState('');
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const progress = useApp((s) => s.log);
+  useEffect(() => {
+    let on = true;
+    void exportProgress().then((c) => on && setCode(c));
+    return () => {
+      on = false;
+    };
+  }, [progress]);
+  const copy = (): void => {
+    navigator.clipboard.writeText(code).then(
+      () => setCopied(true),
+      () => setCopied(false),
+    );
+  };
+  const take = async (): Promise<void> => {
+    const res = await importProgress(text);
+    if (res !== 'ok') return setMessage({ ok: false, text: IMPORTED[res] });
+    const { plan, log } = getState();
+    const sessions = plural(Object.keys(plan?.done ?? {}).length, 'séance terminée', 'séances terminées');
+    setText('');
+    setMessage({ ok: true, text: `Progression reprise : ${sessions} dans ton programme, ${plural(log.length, 'exercice fait', 'exercices faits')}.` });
+  };
+  return (
+    <Section title="Emporter ta progression" intro="La page claude.ai et l’app installée gardent chacune la leur. Copie-la d’un côté, colle-la de l’autre : les deux s’ajoutent, et le programme le plus avancé continue.">
+      <Button kind="secondary" disabled={!code} onClick={copy}>
+        Copier ma progression
+      </Button>
+      {copied && <Note>Copiée. Ouvre l’autre version, puis colle-la ici même, dans ses réglages.</Note>}
+      {copied === false && (
+        <label className="input">
+          <span>Copie bloquée : sélectionne tout ce texte et copie-le</span>
+          <textarea rows={4} readOnly value={code} onFocus={(e) => e.target.select()} />
+        </label>
+      )}
+      <label className="input">
+        <span>Progression copiée ailleurs</span>
+        <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder="CONTREJEU1.…" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+      </label>
+      <Button kind="secondary" disabled={!text.trim()} onClick={() => void take()}>
+        Ajouter cette progression
+      </Button>
+      {message && <Note tone={message.ok ? 'info' : 'error'}>{message.text}</Note>}
     </Section>
   );
 }

@@ -55,6 +55,17 @@ export class Playout {
     private readonly random: () => number = Math.random,
   ) {}
 
+  /** Reprend une partie laissée en cours. Si la position de départ a changé entre-temps, on repart de zéro. */
+  resume(moves: readonly string[]): void {
+    const pos = posFromFen(this.setup.fen);
+    for (const uci of moves) {
+      const move = legalMove(pos, uci);
+      if (!move) return;
+      pos.play(move);
+    }
+    this.moves = [...moves];
+  }
+
   position(n = this.moves.length): Chess {
     const pos = posFromFen(this.setup.fen);
     for (const uci of this.moves.slice(0, n)) pos.play(legalMove(pos, uci)!);

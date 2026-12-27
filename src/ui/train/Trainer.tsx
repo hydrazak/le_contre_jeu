@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { uiEngine } from '../../lib/engine/browser';
-import { canSync, finishSession, getState, playerRating, recordAnswer, setQuiet } from '../../lib/store/app';
+import { canSync, getState, playerRating, recordAnswer, saveSession, setQuiet } from '../../lib/store/app';
 import { posAt, posFromFen, fenOf } from '../../lib/chess/position';
 import { dateLong, num, pct, plural } from '../../lib/format';
 import { BLOCK_LABEL } from '../../lib/training/labels';
@@ -9,11 +9,13 @@ import { resignFacts } from '../../lib/training/evidence';
 import { levelOf } from '../../lib/stats/level';
 import { conversionCard, drillCard, drillSide, hintFor, openingCard, type Block, type Exercise } from '../../lib/training/session';
 import type { PlayoutSetup } from '../../lib/training/playout';
+import { answered, type OpenGame } from '../../lib/training/run';
 import { whyAttempt, whyError, whyOpening, type FoundLines } from '../../lib/training/why';
 import type { Theme } from '../../lib/types';
 import { ExplainError } from '../Claude';
 import { Button, Meter, Page } from '../kit';
-import { back, goTab, pause, type TrainingRun } from '../nav';
+import { back, type TrainingRun } from '../nav';
+import { NextDiagnosis } from '../NextDiagnosis';
 import { SlipButton } from '../slips';
 import { useApp, useWakeLock } from '../useApp';
 import { BlunderPlayer } from './BlunderPlayer';
@@ -53,10 +55,11 @@ export function Trainer({ run }: { run: TrainingRun }) {
     () => run.blocks.flatMap((block): Item[] => block.exercises.map((x, i) => ({ block, x, rank: i + 1 }))),
     [run],
   );
-  const [at, setAt] = useState(run.resume?.at ?? 0);
   const [results, setResults] = useState<Record<number, boolean>>(run.resume?.results ?? {});
   /** Réponses à jour, même quand la réponse et le passage à la suite arrivent d'un même geste. */
   const answers = useRef(results);
+  const [first] = useState(() => answered(results));
+  const [at, setAt] = useState(first);
   const over = at >= items.length;
   useWakeLock(!over);
 
@@ -65,23 +68,23 @@ export function Trainer({ run }: { run: TrainingRun }) {
     return () => setQuiet(false);
   }, []);
 
-  // Séance interrompue : on pourra la reprendre au même endroit.
+  /** Enregistre la séance à chaque réponse : une fermeture ou une mise à jour de l'app ne fait rien perdre. */
+  const keep = (game?: OpenGame): void => {
+    if (run.session) saveSession(run.session, { blocks: run.blocks, results: answers.current, ...(game && { game }) });
+  };
+
   useEffect(() => {
-    pause(over || at === 0 ? null : { ...run, resume: { at, results } });
-  }, [run, at, results, over]);
+    // Les exercices qui restaient ont disparu entre-temps (erreurs mises de côté) : la séance est finie.
+    if (over) keep();
+    // À l'ouverture seulement.
+  }, []);
 
   const record = (ok: boolean): void => {
     const { x } = items[at];
     answers.current = { ...answers.current, [at]: ok };
     setResults(answers.current);
     recordAnswer({ kind: x.kind, theme: themeOf(x), ok, card: cardOf(x), puzzle: x.kind === 'puzzles' ? x.puzzle : undefined });
-  };
-
-  const next = (): void => {
-    if (at + 1 >= items.length && run.index !== null) {
-      finishSession(run.index, Object.values(answers.current).filter(Boolean).length, items.length);
-    }
-    setAt(at + 1);
+    keep();
   };
 
   if (over) return <Summary run={run} items={items} results={results} />;
@@ -98,7 +101,15 @@ export function Trainer({ run }: { run: TrainingRun }) {
       }
     >
       <Meter value={at} max={items.length} label={`Exercice ${at + 1} sur ${items.length}`} />
-      <Player key={at} x={x} consigne={hintFor(block, x, levelOf(playerRating()))} onResult={record} onNext={next} />
+      <Player
+        key={at}
+        x={x}
+        consigne={hintFor(block, x, levelOf(playerRating()))}
+        saved={at === first ? run.resume?.game : undefined}
+        onProgress={keep}
+        onResult={record}
+        onNext={() => setAt(at + 1)}
+      />
     </Page>
   );
 }
@@ -106,11 +117,14 @@ export function Trainer({ run }: { run: TrainingRun }) {
 interface PlayerProps<X> {
   x: X;
   consigne: string;
+  /** Partie contre Stockfish laissée en cours, et sa sauvegarde à chaque coup. */
+  saved?: OpenGame;
+  onProgress?: (game: OpenGame) => void;
   onResult: (ok: boolean) => void;
   onNext: () => void;
 }
 
-function Player({ x, consigne, onResult, onNext }: PlayerProps<Exercise>) {
+function Player({ x, consigne, saved, onProgress, onResult, onNext }: PlayerProps<Exercise>) {
   const end = { onResult, onNext };
   switch (x.kind) {
     case 'revision':
@@ -133,9 +147,9 @@ function Player({ x, consigne, onResult, onNext }: PlayerProps<Exercise>) {
     case 'ouverture':
       return <OpeningError x={x} consigne={consigne} {...end} />;
     case 'finale':
-      return <DrillGame x={x} consigne={consigne} {...end} />;
+      return <DrillGame x={x} consigne={consigne} saved={saved} onProgress={onProgress} {...end} />;
     case 'conversion':
-      return <Conversion x={x} consigne={consigne} {...end} />;
+      return <Conversion x={x} consigne={consigne} saved={saved} onProgress={onProgress} {...end} />;
     case 'partie': {
       const { plan, profile } = getState();
       return (
@@ -256,16 +270,18 @@ function OpeningError({ x, onResult, onNext }: PlayerProps<Extract<Exercise, { k
   );
 }
 
-function DrillGame({ x, onResult, onNext }: PlayerProps<Extract<Exercise, { kind: 'finale' }>>) {
+function DrillGame({ x, saved, onProgress, onResult, onNext }: PlayerProps<Extract<Exercise, { kind: 'finale' }>>) {
   const d = x.drill;
   const setup = useMemo(
     (): PlayoutSetup => ({ fen: d.fen, side: drillSide(d, posFromFen(d.fen)), goal: d.goal, elo: null, until: d.until }),
     [d],
   );
-  return <PlayoutPlayer setup={setup} title={d.titre} idea={d.idee} onResult={onResult} onNext={onNext} />;
+  return (
+    <PlayoutPlayer setup={setup} title={d.titre} idea={d.idee} saved={saved} onProgress={onProgress} onResult={onResult} onNext={onNext} />
+  );
 }
 
-function Conversion({ x, onResult, onNext }: PlayerProps<Extract<Exercise, { kind: 'conversion' }>>) {
+function Conversion({ x, saved, onProgress, onResult, onNext }: PlayerProps<Extract<Exercise, { kind: 'conversion' }>>) {
   const g = getState().games.find((y) => y.id === x.gameId)!;
   const setup = useMemo(
     (): PlayoutSetup => ({
@@ -282,6 +298,8 @@ function Conversion({ x, onResult, onNext }: PlayerProps<Extract<Exercise, { kin
       setup={setup}
       title="Cette fois, gagne-la"
       idea={`Tu avais une position gagnante le ${dateLong(g.t)}, et tu n’as pas gagné. Reprends-la : échange des pièces, garde ton roi à l’abri, ne te presse pas.`}
+      saved={saved}
+      onProgress={onProgress}
       onResult={onResult}
       onNext={onNext}
     />
@@ -289,7 +307,7 @@ function Conversion({ x, onResult, onNext }: PlayerProps<Extract<Exercise, { kin
 }
 
 function Summary({ run, items, results }: { run: TrainingRun; items: readonly Item[]; results: Record<number, boolean> }) {
-  const plan = useApp((s) => s.plan);
+  const state = useApp((s) => s.plan);
   const flags = useApp((s) => s.flags);
   const ok = Object.values(results).filter(Boolean).length;
   const redo = items.filter(({ x }, i) => {
@@ -297,8 +315,10 @@ function Summary({ run, items, results }: { run: TrainingRun; items: readonly It
     // Mise de côté pendant la séance : elle ne reviendra pas.
     return results[i] === false && card !== undefined && !flags[card]?.i;
   }).length;
-  const left = plan ? plan.plan.seances.filter((_, i) => !plan.done[i]).length : 0;
-  const finished = run.index !== null && plan !== null && left === 0;
+  // Un autre programme a pu prendre la suite pendant la séance.
+  const current = state && run.session?.plan === state.plan.id ? state : null;
+  const left = current ? current.plan.seances.filter((_, i) => !current.done[i]).length : 0;
+  const finished = current !== null && left === 0;
   return (
     <Page title={run.titre} close>
       <div className="summary">
@@ -326,11 +346,12 @@ function Summary({ run, items, results }: { run: TrainingRun; items: readonly It
         {redo > 0 && <p>{redo === 1 ? 'La position ratée revient demain.' : `Les ${plural(redo, 'position ratée', 'positions ratées')} reviennent demain.`}</p>}
         {finished ? (
           <>
-            <p>Programme terminé. Un nouveau diagnostic dira ce qui a changé.</p>
-            <Button onClick={() => goTab('bilan')}>Refaire le diagnostic</Button>
+            <h2 className="title">Programme terminé</h2>
+            <p>Un nouveau diagnostic fera le point sur ton niveau actuel et préparera la suite.</p>
+            <NextDiagnosis />
           </>
         ) : (
-          run.index !== null && <p className="muted">Il reste {plural(left, 'séance')} dans ce programme.</p>
+          current && <p className="muted">Il reste {plural(left, 'séance')} dans ce programme.</p>
         )}
         <Button kind={finished ? 'secondary' : 'primary'} onClick={back}>
           Terminer

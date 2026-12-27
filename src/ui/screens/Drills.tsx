@@ -33,7 +33,6 @@ export function DrillsPage() {
                       view: 'entrainement',
                       run: {
                         titre: d.titre,
-                        index: null,
                         blocks: [{ type: 'finale', theme: null, consigne: d.idee, exercises: [{ kind: 'finale', drill: d }] }],
                       },
                     })

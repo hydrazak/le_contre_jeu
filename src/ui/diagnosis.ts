@@ -1,17 +1,19 @@
 /** Demande de diagnostic à Claude, suivie d'un écran à l'autre. */
-import { getState, planByClaude } from '../lib/store/app';
+import { getState, planByClaude, upcoming } from '../lib/store/app';
 import { modelInfo, type ModelInfo } from '../lib/coach/models';
 import { num } from '../lib/format';
+import { scopeText } from '../lib/training/scope';
 import { runJob } from './jobs';
 
 export const DIAGNOSIS_JOB = 'diagnostic';
 
 export const askDiagnosis = (): Promise<boolean> =>
   runJob(DIAGNOSIS_JOB, (o) => {
-    const n = getState().profile?.analysed ?? 0;
+    const { scope } = upcoming('claude');
+    const parties = scope ? scopeText(scope) : `tes ${num(getState().profile?.analysed ?? 0)} parties`;
     return planByClaude({
       signal: o.signal,
-      onStage: (stage) => o.onLabel(stage === 'lecture' ? `Claude lit l’analyse de tes ${num(n)} parties…` : 'Je fais corriger ce qui ne colle pas aux données…'),
+      onStage: (stage) => o.onLabel(stage === 'lecture' ? `Claude lit l’analyse de ${parties}…` : 'Je fais corriger ce qui ne colle pas aux données…'),
     });
   });
 

@@ -175,6 +175,7 @@ export async function diagnose(
       source: 'claude',
       model: answer.model,
       filter: p.filter,
+      ...(input.scope && { scope: input.scope }),
       games: p.games,
       analysed: p.analysed,
       lastGame: p.to,

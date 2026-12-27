@@ -510,8 +510,12 @@ export function buildProfile(
   analyses: ReadonlyMap<string, GameAnalysis>,
   filter: ClassFilter,
   now = Math.floor(Date.now() / 1000),
+  /** Première partie étudiée. Le classement et le niveau, eux, suivent tout l'historique. */
+  since = 0,
 ): Profile {
-  const games = filterGames(allGames, filter).sort(byTime);
+  const games = filterGames(allGames, filter)
+    .filter((g) => g.t >= since)
+    .sort(byTime);
   const played: Played[] = games.map((g) => ({ g, a: analyses.get(g.id) }));
   const deep = played.filter((p): p is Deep => p.a !== undefined);
   const ratings = (['rapid', 'blitz', 'bullet', 'daily'] as const)

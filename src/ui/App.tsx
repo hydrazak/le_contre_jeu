@@ -6,6 +6,7 @@ import { DrillsPage } from './screens/Drills';
 import { GamesScreen } from './screens/Games';
 import { GameView } from './screens/GameView';
 import { ImportPage } from './screens/Import';
+import { NoSave } from './screens/NoSave';
 import { ProgressScreen } from './screens/Progress';
 import { ReportScreen } from './screens/Report';
 import { SessionScreen } from './screens/Session';
@@ -67,6 +68,8 @@ export function App() {
           <main className="screen splash" aria-busy="true">
             <p className="muted">J’ouvre tes parties…</p>
           </main>
+        ) : phase === 'erreur' ? (
+          <NoSave />
         ) : phase === 'accueil' ? (
           <Welcome />
         ) : (

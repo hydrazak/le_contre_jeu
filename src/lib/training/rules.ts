@@ -6,6 +6,7 @@ import { AXIS_LABEL } from './labels';
 import { GUIDE, guideFor, type AxisGuide } from './library';
 import { axisFacts, colourGap, focusOf, strengths } from './evidence';
 import { refId, type BlockType, type Plan, type PlanAxis, type PlanBlock, type PlanSession } from './plan';
+import { scopeText, type Scope } from './scope';
 
 /** Objectif atteignable en une semaine ou deux : une partie du chemin, pas la perfection. */
 export function targetFor(p: Profile, id: MetricId): number {
@@ -139,14 +140,14 @@ const BEGINNER_HEAD: Record<AxisId, string> = {
 };
 
 /** Ce que coûte le premier chantier, et pourquoi il passe devant. */
-function summary(p: Profile, main: AxisStat, others: readonly PlanAxis[]): string {
+function summary(p: Profile, main: AxisStat, others: readonly PlanAxis[], scope: Scope | null): string {
   const themed = p.axes.filter((a) => a.id !== 'conversion' && a.id !== 'temps');
   const total = themed.reduce((s, a) => s + a.loss, 0);
   const isTheme = themed.includes(main);
   const part = isTheme && total ? Math.min(100, (100 * main.loss) / total) : 0;
   const costliest = isTheme && themed.every((a) => a.loss <= main.loss);
   return [
-    `Sur ${plural(p.analysed, 'partie analysée', 'parties analysées')}, « ${AXIS_LABEL[main.id].toLowerCase()} » est le chantier ${
+    `Sur ${scope ? scopeText(scope) : plural(p.analysed, 'partie analysée', 'parties analysées')}, « ${AXIS_LABEL[main.id].toLowerCase()} » est le chantier ${
       costliest || !isTheme || p.level === 'avance' ? 'qui te coûte le plus' : 'le plus rentable à ton niveau'
     }${part >= 15 ? ` : ${num(part)} % du terrain perdu sur tes erreurs` : ''}.`,
     p.reach !== null &&
@@ -159,7 +160,8 @@ function summary(p: Profile, main: AxisStat, others: readonly PlanAxis[]): strin
     .join(' ');
 }
 
-export function rulePlan(p: Profile, minutes: number): Plan {
+/** `scope` : parties sur lesquelles porte `p`. `suivi` : bilan du programme précédent. */
+export function rulePlan(p: Profile, minutes: number, scope: Scope | null = null, suivi: string | null = null): Plan {
   const guide = guideFor(p.level);
   const stats = planAxes(p);
   const axes: PlanAxis[] = [];
@@ -174,17 +176,18 @@ export function rulePlan(p: Profile, minutes: number): Plan {
     source: 'regles',
     model: null,
     filter: p.filter,
+    ...(scope && { scope }),
     games: p.games,
     analysed: p.analysed,
     lastGame: p.to,
     aside: p.aside.n,
     titre: main ? (p.level === 'debutant' ? BEGINNER_HEAD : HEAD)[main.id] : 'Encore un peu de parties à analyser',
-    resume: main ? summary(p, main, axes.slice(1)) : 'Il faut une dizaine de parties analysées pour dégager tes points à travailler.',
+    resume: main ? summary(p, main, axes.slice(1), scope) : 'Il faut une dizaine de parties analysées pour dégager tes points à travailler.',
     forces: strengths(p),
     axes,
     seances: axes.length ? buildSessions(axes, minutes, regle, guide, p.repeated.length > 0) : [],
     regle,
-    suivi: null,
+    suivi,
     depart,
   };
 }

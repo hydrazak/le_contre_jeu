@@ -1,5 +1,5 @@
-import { Fragment } from 'react';
-import { newGamesSince, planByRules } from '../../lib/store/app';
+import { Fragment, useState } from 'react';
+import { newGamesSince } from '../../lib/store/app';
 import { dateLong, metricText, num, pct, plural, short, signed, spentText } from '../../lib/format';
 import { modelName } from '../../lib/coach/models';
 import { inClaude } from '../../lib/platform';
@@ -9,24 +9,25 @@ import { AXIS_THEMES, type OpeningDeep, type Profile } from '../../lib/stats/pro
 import { resignFacts } from '../../lib/training/evidence';
 import { AXIS_LABEL, FINALE_LABEL, THEME_PLURAL } from '../../lib/training/labels';
 import { planIsStale, type Plan, type PlanAxis } from '../../lib/training/plan';
+import { metricSince } from '../../lib/training/since';
 import { makeBlocks, usePuzzles } from '../blocks';
 import { PairBars } from '../charts';
 import { costText } from '../Claude';
-import { askDiagnosis, DIAGNOSIS_JOB, estimateText } from '../diagnosis';
+import { DIAGNOSIS_JOB } from '../diagnosis';
 import { ErrorDiagram, MoveDiagram } from '../ErrorDiagram';
 import { setGamesFilter } from '../gamesFilter';
-import { clearJob, stopJob, useJob } from '../jobs';
+import { stopJob, useJob } from '../jobs';
 import { Button, Note, Section } from '../kit';
 import { goTab, open } from '../nav';
+import { NextDiagnosis, restartByRules } from '../NextDiagnosis';
 import { localText } from '../Rich';
-import { metricSince } from '../since';
 import { Status } from '../Status';
 import { openingSpot, openingText } from '../train/spot';
 import { useApp } from '../useApp';
 import { FilterPicker, ScreenHead } from './Head';
 
 export function ReportScreen() {
-  const profile = useApp((s) => s.profile);
+  const profile = useApp((s) => s.basis);
   const state = useApp((s) => s.plan);
   const notation = useApp((s) => s.settings.notation);
   const plan = state?.plan ?? null;
@@ -94,18 +95,18 @@ function levelText(p: Profile): string | undefined {
   return `À ${num(p.rating)} de classement, le programme ne garde que les erreurs visibles en ${depth} : ${pct(p.reach)} du terrain que tu perds. Les autres attendront.`;
 }
 
-/** D'où vient le diagnostic, et comment en demander un à Claude. */
+/** D'où vient le diagnostic, et comment en demander un autre. */
 function Source({ plan }: { plan: Plan }) {
   const coach = useApp((s) => s.coach);
-  const model = useApp((s) => s.settings.model);
   const job = useJob(DIAGNOSIS_JOB);
+  const [asked, setAsked] = useState<string | null>(null);
   const claude = plan.source === 'claude';
   const done = useApp((s) => Object.keys(s.plan?.done ?? {}).length);
-  const aside = useApp((s) => s.profile?.aside.n ?? 0);
+  const started = useApp((s) => done > 0 || Object.values(s.runs).some((r) => r.plan === plan.id));
+  const aside = useApp((s) => s.basis?.aside.n ?? 0);
   const stale = planIsStale(plan, newGamesSince(plan.lastGame).length, done, Math.floor(Date.now() / 1000), aside);
-  const ask = (): void => {
-    void askDiagnosis().then((ok) => ok && window.scrollTo({ top: 0, behavior: 'smooth' }));
-  };
+  /** Le programme en cours est récent, et Claude ne ferait pas mieux : on le propose d'abord. */
+  const keep = !stale && (claude || !coach) && asked !== plan.id;
   if (job.busy) {
     return (
       <div className="source" aria-live="polite">
@@ -117,48 +118,39 @@ function Source({ plan }: { plan: Plan }) {
       </div>
     );
   }
+  const base = plan.scope ? plural(plan.analysed, 'partie récente', 'parties récentes') : plural(plan.analysed, 'partie analysée', 'parties analysées');
   return (
     <div className="source">
       <p>
         {claude
-          ? `Diagnostic de Claude${plan.model ? ` (${modelName(plan.model)})` : ''} du ${dateLong(plan.at)}, sur ${plural(plan.analysed, 'partie analysée', 'parties analysées')}.`
-          : `Diagnostic automatique, sans Claude, sur ${plural(plan.analysed, 'partie analysée', 'parties analysées')}.`}
+          ? `Diagnostic de Claude${plan.model ? ` (${modelName(plan.model)})` : ''} du ${dateLong(plan.at)}, sur ${base}.`
+          : `Diagnostic automatique du ${dateLong(plan.at)}, sans Claude, sur ${base}.`}
         {job.usage && costText(job.usage) && ` Coût : ${costText(job.usage)}.`}
       </p>
       {job.error && <Note tone="error">{job.error}</Note>}
-      {claude && !stale ? (
-        <Button className="on-field" onClick={() => goTab('seance')}>
-          {done ? 'Continuer le programme' : 'Commencer le programme'}
-        </Button>
-      ) : coach ? (
+      {keep ? (
         <>
-          <Button className="on-field" onClick={ask}>
-            {claude ? 'Refaire le diagnostic avec Claude' : 'Demander le diagnostic à Claude'}
+          <Button className="on-field" onClick={() => goTab('seance')}>
+            {started ? 'Continuer le programme' : 'Commencer le programme'}
           </Button>
-          <p className="small">{coach.kind === 'cle' ? `Coût estimé : ${estimateText(model)}.` : 'Compté dans l’utilisation de ton compte Claude.'}</p>
+          <button type="button" className="on-field-link" onClick={() => setAsked(plan.id)}>
+            {claude ? 'Refaire le diagnostic' : 'Nouveau diagnostic'}
+          </button>
         </>
       ) : (
-        !inClaude() && (
-          <Button className="on-field" onClick={() => open({ view: 'reglages' })}>
-            Brancher Claude
-          </Button>
-        )
+        <>
+          <NextDiagnosis field />
+          {started && done < plan.seances.length && <p>Il remplacera le programme en cours.</p>}
+        </>
       )}
-      {claude && !stale && coach && (
-        <button type="button" className="on-field-link" onClick={ask}>
-          Refaire le diagnostic
+      {!coach && !inClaude() && (
+        <button type="button" className="on-field-link" onClick={() => open({ view: 'reglages' })}>
+          Brancher Claude
         </button>
       )}
-      {(claude || !coach) && (
-        <button
-          type="button"
-          className="on-field-link"
-          onClick={() => {
-            clearJob(DIAGNOSIS_JOB);
-            planByRules();
-          }}
-        >
-          {claude ? 'Revenir au programme automatique' : 'Recalculer le programme avec mes dernières parties'}
+      {coach && (claude || !keep) && (
+        <button type="button" className="on-field-link" onClick={restartByRules}>
+          {claude ? 'Revenir au programme automatique' : 'Refaire un programme automatique, sans Claude'}
         </button>
       )}
     </div>
@@ -183,7 +175,7 @@ function Axis({ axis: a, plan, say }: { axis: PlanAxis; plan: Plan; say: (t: str
                 { type: a.axe === 'materiel' ? ('gaffe' as const) : ('puzzles' as const), theme, minutes: 6, consigne },
               ];
     const blocks = makeBlocks({ titre: a.titre, blocs }, puzzles ?? [], `axe:${a.axe}:${Date.now()}`);
-    if (blocks.length) open({ view: 'entrainement', run: { titre: a.titre, blocks, index: null } });
+    if (blocks.length) open({ view: 'entrainement', run: { titre: a.titre, blocks } });
   };
   return (
     <article className="axis">

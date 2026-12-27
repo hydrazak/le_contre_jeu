@@ -26,11 +26,18 @@ export interface Block {
   type: BlockType;
   theme: Theme | null;
   consigne: string;
+  /** Durée prévue par le programme. */
+  minutes?: number;
   exercises: Exercise[];
 }
 
 export interface SessionContext {
+  /** Profil des parties dont s'occupe le programme. */
   profile: Profile;
+  /** Début de ces parties, quand ce ne sont pas toutes : leurs erreurs passent avant les plus anciennes. */
+  since?: number;
+  /** Mauvais coups d'ouverture répétés sur tout l'historique, pour compléter ceux de `profile`. */
+  habits?: readonly RepeatedMistake[];
   games: readonly Game[];
   /** Sans les erreurs d'inattention mises de côté. */
   analyses: ReadonlyMap<string, GameAnalysis>;
@@ -105,6 +112,8 @@ export const teaches = (e: ErrorRec, level: Level): boolean =>
     winPct(e.before) >= 20 &&
     e.ply >= 4);
 
+const priority = (ctx: SessionContext, g: Game): number => (ctx.since && g.t >= ctx.since ? 2 : 1);
+
 const affinity = (theme: Theme, wanted: Theme | null): number =>
   !wanted ? 1 : theme === wanted ? 3 : AXIS_THEMES[axisOf(wanted)].includes(theme) ? 1.5 : 0.4;
 
@@ -128,7 +137,7 @@ function revisions(ctx: SessionContext, theme: Theme | null, count: number, used
       const recent = 0.5 + 0.5 * Math.exp(-Math.max(0, age) / 60);
       // Mat manqué dans une partie restée gagnée : la perte est faible, l'exercice excellent.
       const worth = missedMate(e) ? Math.max(e.drop, 20) : e.drop;
-      fresh.push({ x, w: worth * recent * (phase ? 1 : affinity(e.theme, theme)) * (ctx.cited.has(id) ? 1.5 : 1) });
+      fresh.push({ x, w: worth * recent * priority(ctx, g) * (phase ? 1 : affinity(e.theme, theme)) * (ctx.cited.has(id) ? 1.5 : 1) });
     }
   }
   const byWeight = (p: { w: number }, q: { w: number }) => q.w - p.w;
@@ -174,7 +183,7 @@ function blunderCheck(ctx: SessionContext, theme: Theme | null, count: number, u
       const id = refId({ gameId: g.id, ply: e.ply });
       if (e.way !== 'subi' || e.drop < DROP.gaffe || used.has(id) || winPct(e.before) < 25 || !inReach(ctx.profile.level, g, e)) continue;
       const x: Exercise = { kind: 'gaffe', gameId: g.id, ply: e.ply, blunder: true, theme: e.theme };
-      traps.push({ x, w: affinity(e.theme, theme) * (0.6 + ctx.random()) });
+      traps.push({ x, w: priority(ctx, g) * affinity(e.theme, theme) * (0.6 + ctx.random()) });
     }
     if (safe.length >= wantSafe) continue;
     const moves = movesOf(g.moves);
@@ -243,11 +252,14 @@ function conversions(ctx: SessionContext, count: number): Exercise[] {
 }
 
 function openings(ctx: SessionContext, count: number, used: Set<string>): Exercise[] {
-  const habits = ctx.profile.repeated
-    .map((mistake) => ({ mistake, w: urgency(ctx.cards[openingCard(mistake)], ctx.now) * 100 - mistake.n * mistake.drop }))
-    .sort((a, b) => a.w - b.w)
+  const ranked = (list: readonly RepeatedMistake[]): RepeatedMistake[] => {
+    const w = (m: RepeatedMistake): number => urgency(ctx.cards[openingCard(m)], ctx.now) * 100 - m.n * m.drop;
+    return [...list].sort((a, b) => w(a) - w(b));
+  };
+  const now = new Set(ctx.profile.repeated.map(openingCard));
+  const habits = [...ranked(ctx.profile.repeated), ...ranked((ctx.habits ?? []).filter((m) => !now.has(openingCard(m))))]
     .slice(0, count)
-    .map(({ mistake }): Exercise => ({ kind: 'ouverture', mistake }));
+    .map((mistake): Exercise => ({ kind: 'ouverture', mistake }));
   return [...habits, ...revisions(ctx, null, count - habits.length, used, 'ouverture')];
 }
 
@@ -292,10 +304,10 @@ export function hintFor(b: Pick<Block, 'type' | 'theme' | 'consigne'>, x: Exerci
 export function buildBlocks(session: PlanSession, ctx: SessionContext): Block[] {
   const used = new Set<string>();
   return session.blocs.map((b) => {
+    const { type, theme, consigne, minutes } = b;
     const exercises = fill(ctx, b, used);
-    if (exercises.length) return { type: b.type, theme: b.theme, consigne: b.consigne, exercises };
-    const instead = tactics(ctx, b.theme, Math.max(3, Math.round(b.minutes)), used);
-    return { type: 'puzzles', theme: b.theme, consigne: b.consigne, exercises: instead };
+    if (exercises.length) return { type, theme, consigne, minutes, exercises };
+    return { type: 'puzzles', theme, consigne, minutes, exercises: tactics(ctx, theme, Math.max(3, Math.round(minutes)), used) };
   });
 }
 

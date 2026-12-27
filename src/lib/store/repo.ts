@@ -1,6 +1,6 @@
 /** Où sont gardées les données : sur l'appareil, dans le compte claude.ai, ou nulle part (démo). */
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import type { Db, DocSnapshot } from '../platform';
+import type { Db, DocQuery, DocSnapshot } from '../platform';
 import type { Game, GameAnalysis } from '../types';
 import type { Kv } from './schema';
 
@@ -16,6 +16,8 @@ export interface Repo {
   putGames(games: readonly Game[]): Promise<void>;
   putAnalyses(list: readonly GameAnalysis[]): Promise<void>;
   putKv<K extends keyof Kv>(key: K, value: Kv[K]): Promise<void>;
+  /** Relit réglages et progression, qu'un autre appareil a pu changer. `null` : rien de sûr à relire pour l'instant. */
+  reload?(): Promise<Partial<Kv> | null>;
   /** Écrit tout de suite ce qui attend (l'app passe en arrière-plan). */
   flush(): Promise<void>;
   clear(): Promise<void>;
@@ -101,6 +103,33 @@ export function batches<T>(items: readonly T[], max = BATCH_CHARS): T[][] {
   return out;
 }
 
+const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Lecture sûre. Une page vide tirée du cache ne prouve pas que rien n'est enregistré : on redemande, puis on échoue.
+ * `fresh` : une page pleine peut dater d'une visite passée, on redemande aussi.
+ */
+async function read(query: DocQuery, fresh = false): Promise<DocSnapshot[]> {
+  for (let wait = 500; ; wait *= 2) {
+    const { docs, metadata } = await query.get();
+    const last = wait > 2000;
+    if (!metadata.fromCache || (docs.length > 0 && (last || !fresh))) return docs;
+    if (last) throw new Error('sauvegarde injoignable');
+    await pause(wait);
+  }
+}
+
+/** Un second essai quand claude.ai est momentanément indisponible. */
+async function persevere(job: () => Promise<void>): Promise<void> {
+  try {
+    await job();
+  } catch (e) {
+    if ((e as { code?: string } | null)?.code !== 'unavailable') throw e;
+    await pause(400 + 800 * Math.random());
+    await job();
+  }
+}
+
 /**
  * Compte claude.ai. Parties et analyses sont ajoutées par lots jamais réécrits : deux appareils
  * peuvent écrire en même temps sans se gêner. À la lecture, le lot le plus récent l'emporte.
@@ -114,7 +143,7 @@ export function accountRepo(db: Db, uid: string): Repo {
   const append = async (name: string, items: readonly (Game | GameAnalysis)[]): Promise<void> => {
     for (const list of batches(items)) {
       const k = key();
-      await db.doc(`${store(name)}/${k}`).set({ k, list });
+      await persevere(() => db.doc(`${store(name)}/${k}`).set({ k, list }));
     }
   };
 
@@ -123,20 +152,15 @@ export function accountRepo(db: Db, uid: string): Repo {
     const docs: string[] = [];
     let last = '';
     for (;;) {
-      const page: { docs: DocSnapshot[] } = await db
-        .collection(store(name))
-        .where('k', '>', last)
-        .orderBy('k')
-        .limit(PAGE)
-        .get();
-      for (const d of page.docs) {
+      const page = await read(db.collection(store(name)).where('k', '>', last).orderBy('k').limit(PAGE));
+      for (const d of page) {
         const body = d.data() as { k: string; list: T[] } | undefined;
         if (!body) continue;
         docs.push(d.id);
         last = body.k;
         for (const item of body.list) byId.set(item.id, item);
       }
-      if (page.docs.length < PAGE) return { items: [...byId.values()], docs };
+      if (page.length < PAGE) return { items: [...byId.values()], docs };
     }
   };
 
@@ -165,7 +189,13 @@ export function accountRepo(db: Db, uid: string): Repo {
     while (pending.has(k)) {
       const value = pending.get(k);
       pending.delete(k);
-      await db.doc(`${root}/${k}`).set({ v: value });
+      try {
+        await persevere(() => db.doc(`${root}/${k}`).set({ v: value }));
+      } catch (e) {
+        // Repart avec l'enregistrement suivant, sauf si une valeur plus récente attend déjà.
+        if (!pending.has(k)) pending.set(k, value);
+        throw e;
+      }
     }
   };
   const write = (k: string): Promise<void> => {
@@ -176,14 +206,20 @@ export function accountRepo(db: Db, uid: string): Repo {
     return job;
   };
 
+  const kvDocs = db.collection(root).limit(50);
+  const kvOf = (docs: readonly DocSnapshot[]): Partial<Kv> =>
+    structuredClone(Object.fromEntries(docs.map((d) => [d.id, d.data()?.v]))) as Partial<Kv>;
+
   return {
     kind: 'compte',
     async load() {
-      const kvPage = await db.collection(root).limit(50).get();
-      const kv: Record<string, unknown> = {};
-      for (const d of kvPage.docs) kv[d.id] = d.data()?.v;
-      const [games, analyses] = await Promise.all([readAll<Game>('parties'), readAll<GameAnalysis>('analyses')]);
-      return structuredClone({ games: games.items, analyses: analyses.items, kv: kv as Partial<Kv> });
+      const [kv, games, analyses] = await Promise.all([read(kvDocs, true), readAll<Game>('parties'), readAll<GameAnalysis>('analyses')]);
+      return { games: structuredClone(games.items), analyses: structuredClone(analyses.items), kv: kvOf(kv) };
+    },
+    async reload() {
+      if (pending.size || writing.size) return null;
+      const { docs, metadata } = await kvDocs.get();
+      return metadata.fromCache ? null : kvOf(docs);
     },
     putGames: (list) => append('parties', list),
     async putAnalyses(list) {
@@ -193,7 +229,7 @@ export function accountRepo(db: Db, uid: string): Repo {
     },
     async putKv(k, value) {
       pending.set(k, value);
-      await write(k);
+      await Promise.all([...pending.keys()].map(write));
     },
     async flush() {
       await Promise.all([flushAnalyses(), ...[...pending.keys()].map(write), ...writing.values()]);
@@ -205,7 +241,7 @@ export function accountRepo(db: Db, uid: string): Repo {
         const { docs } = await readAll<Game>(name);
         for (const id of docs) await db.doc(`${store(name)}/${id}`).delete();
       }
-      const kvPage = await db.collection(root).limit(50).get();
+      const kvPage = await kvDocs.get();
       for (const d of kvPage.docs) await db.doc(`${root}/${d.id}`).delete();
     },
   };

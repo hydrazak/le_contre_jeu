@@ -140,14 +140,11 @@ export function FindMove({
   };
 
   const marks = useMemo((): Mark[] => {
-    if (phase === 'cherche') {
-      const list: Mark[] = [{ kind: 'arrow', uci: played, tone: 'red' }];
-      if (hint) list.push({ kind: 'ring', square: best.slice(0, 2), tone: 'blue' });
-      return list;
-    }
+    // Pendant la recherche, rien ne montre le coup joué : le regard irait droit dessus.
+    if (phase === 'cherche' && hint) return [{ kind: 'ring', square: best.slice(0, 2), tone: 'blue' }];
     if (phase === 'trouve' && spot.last) return [{ kind: 'ring', square: spot.last.slice(2, 4), tone: 'blue' }];
     return [];
-  }, [phase, hint, played, best, spot.last]);
+  }, [phase, hint, best, spot.last]);
 
   const view = suite.view;
   return (

@@ -1,99 +1,142 @@
-import { useEffect, useMemo, useState } from 'react';
-import { newGamesSince, setFilter } from '../../lib/store/app';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { getState, newGamesSince, setFilter } from '../../lib/store/app';
 import { dateLong, num, plural } from '../../lib/format';
 import { inReach } from '../../lib/stats/level';
 import { DRILLS } from '../../lib/training/drills';
 import { planIsStale } from '../../lib/training/plan';
 import { PUZZLE_THEMES } from '../../lib/training/puzzles';
+import { answered, exercisesOf, nextSession, reviveRun, type OpenRun } from '../../lib/training/run';
 import { THEME_PLURAL } from '../../lib/training/labels';
-import { dueCards } from '../../lib/training/session';
+import { dueCards, type Block } from '../../lib/training/session';
 import { whyError } from '../../lib/training/why';
 import type { ErrorRec, Game, Theme } from '../../lib/types';
 import { blockText, makeBlocks, previewOf, useBlocks, usePuzzles } from '../blocks';
 import { Diagram } from '../board/Diagram';
 import { Piece } from '../board/Board';
 import { IconCheck, IconNext } from '../Icons';
-import { Button, Section } from '../kit';
-import { goTab, open, useNav } from '../nav';
+import { Button, Meter, Section } from '../kit';
+import { goTab, open } from '../nav';
+import { NextDiagnosis } from '../NextDiagnosis';
 import { SortRow } from '../slips';
 import { Status } from '../Status';
-import { spotAt } from '../train/spot';
+import { playOn, spotAt } from '../train/spot';
 import { useApp } from '../useApp';
 import { FilterPicker, ScreenHead } from './Head';
 
 const nowS = (): number => Math.floor(Date.now() / 1000);
 
+/** La séance laissée en cours à ce rang du programme, prête à reprendre. */
+function useStarted(index: number): OpenRun | null {
+  const plan = useApp((s) => s.plan?.plan.id);
+  const saved = useApp((s) => s.runs[index]);
+  const games = useApp((s) => s.games);
+  const work = useApp((s) => s.work);
+  return useMemo(() => {
+    if (!saved || saved.plan !== plan) return null;
+    const run = reviveRun(saved, games, work);
+    return run.blocks.length ? run : null;
+  }, [plan, saved, games, work]);
+}
+
 export function SessionScreen() {
   const state = useApp((s) => s.plan);
-  const profile = useApp((s) => s.profile);
+  const runs = useApp((s) => s.runs);
+  const aside = useApp((s) => s.basis?.aside.n ?? 0);
   const notation = useApp((s) => s.settings.notation);
-  const minutes = useApp((s) => s.settings.minutes);
   const puzzles = usePuzzles();
-  const { paused } = useNav();
   const [picked, setPicked] = useState<number | null>(null);
   const done = state?.done ?? {};
   const finished = Object.keys(done).length;
   // Séance terminée ou nouveau programme : on présente la suivante.
   useEffect(() => setPicked(null), [finished, state?.plan.id]);
   const count = state?.plan.seances.length ?? 0;
-  const following = state ? state.plan.seances.findIndex((_, i) => !done[i]) : -1;
+  const following = state ? nextSession(state.plan, done, runs) : -1;
   const index = picked !== null && picked < count ? picked : Math.max(0, following);
-  const blocks = useBlocks(index, puzzles);
+  const run = useStarted(index);
+  const prepared = useBlocks(run ? null : index, puzzles);
 
   if (!state) return <Waiting />;
   const { plan } = state;
   const session = plan.seances[index];
   const complete = following < 0;
-  const first = blocks?.[0]?.exercises[0];
-  const view = first && previewOf(first, notation);
+  const blocks = run?.blocks ?? prepared;
+  const items = exercisesOf(blocks ?? []);
+  const at = run ? answered(run.results) : 0;
+  const view = items[at] && previewOf(items[at], notation);
+  // Une position contre Stockfish se montre où on l'a laissée.
+  const spot = view && (run?.game?.moves ?? []).reduce(playOn, { fen: view.fen, last: view.last });
   const length = session.blocs.reduce((s, b) => s + b.minutes, 0);
   const fresh = newGamesSince(plan.lastGame).length;
-  const aside = profile?.aside.n ?? 0;
   const stale = planIsStale(plan, fresh, finished, nowS(), aside);
-  const resume = paused && paused.index === index ? paused : null;
+  const launch = (list: Block[], resume?: OpenRun): void =>
+    open({ view: 'entrainement', run: { titre: `Séance ${index + 1}`, blocks: list, session: { plan: plan.id, index }, resume } });
   const start = (): void => {
-    if (resume) open({ view: 'entrainement', run: resume });
-    else if (blocks) open({ view: 'entrainement', run: { titre: `Séance ${index + 1}`, blocks, index } });
+    if (blocks) launch(blocks, run ?? undefined);
   };
+  const label = run
+    ? at < items.length
+      ? `Reprendre à l’exercice ${at + 1}`
+      : 'Voir le résultat'
+    : done[index]
+      ? 'Refaire la séance'
+      : `Commencer, ${num(length)} min`;
 
   return (
     <main className="screen session">
       <ScreenHead title={`Séance ${index + 1} sur ${count}`} />
       <Status />
+      {complete && (
+        <div className="callout">
+          <h2 className="title">Programme terminé</h2>
+          <p>Un nouveau diagnostic fera le point sur ton niveau actuel et préparera la suite.</p>
+          <NextDiagnosis />
+        </div>
+      )}
       <div className="session-grid">
-        <button type="button" className="session-board" onClick={start} disabled={!blocks && !resume} aria-label={`Commencer : ${view?.text ?? session.titre}`}>
-          {view ? (
-            <Diagram fen={view.fen} side={view.side} last={view.last} marks={view.marks} coords label={view.text} />
+        <button type="button" className="session-board" onClick={start} disabled={!blocks} aria-label={`${label}. ${view?.text ?? session.titre}`}>
+          {view && spot ? (
+            <Diagram fen={spot.fen} side={view.side} last={spot.last} marks={view.marks} coords label={view.text} />
           ) : (
             <div className="board board-empty" />
           )}
         </button>
         <div className="session-main">
           <h2 className="title">{session.titre}</h2>
-          <p>{view?.text ?? 'Je prépare les exercices…'}</p>
-          <Button onClick={start} disabled={!blocks && !resume} className="wide">
-            {resume ? `Reprendre à l’exercice ${resume.resume!.at + 1}` : done[index] ? 'Refaire la séance' : `Commencer, ${num(length)} min`}
+          {run && (
+            <div className="progress">
+              <Meter value={at} max={items.length} label="Séance en cours" />
+              <p className="muted small">
+                {at > 0
+                  ? `${plural(at, 'exercice fait', 'exercices faits')} sur ${num(items.length)}, ${at > 1 ? 'enregistrés' : 'enregistré'}`
+                  : 'Partie en cours contre Stockfish, enregistrée'}
+              </p>
+            </div>
+          )}
+          <p>{view?.text ?? (run ? 'Il ne reste plus d’exercice dans cette séance.' : 'Je prépare les exercices…')}</p>
+          <Button onClick={start} disabled={!blocks} className="wide">
+            {label}
           </Button>
           <ul className="block-list">
-            {(blocks ?? []).map((b, i) => (
+            {(blocks ?? []).map((b, i, list) => (
               <li key={i}>
                 <span>{blockText(b)}</span>
-                <span className="muted">{session.blocs[i]?.minutes ?? minutes} min</span>
+                <span className="muted">{blockState(b, at - exercisesOf(list.slice(0, i)).length)}</span>
               </li>
             ))}
           </ul>
+          {run && at > 0 && at < items.length && (
+            <Button kind="plain" onClick={() => launch(reviveRun({ ...run, results: {}, game: undefined }, getState().games, getState().work).blocks)}>
+              Recommencer au début
+            </Button>
+          )}
         </div>
       </div>
 
-      {(stale || complete) && (
+      {stale && !complete && (
         <div className="callout">
           <p>
-            {complete
-              ? 'Tu as terminé ce programme.'
-              : fresh >= 5
-                ? `Tu as joué ${plural(fresh, 'partie')} depuis ce programme.`
-                : 'Ton tri a changé le bilan depuis ce programme.'}{' '}
-            Un nouveau diagnostic dira ce qui a changé.
+            {fresh >= 5 ? `Tu as joué ${plural(fresh, 'partie')} depuis ce programme.` : 'Ton tri a changé le bilan depuis ce programme.'} Un nouveau
+            diagnostic dira ce qui a changé.
           </p>
           <Button kind="secondary" onClick={() => goTab('bilan')}>
             Voir le bilan
@@ -103,19 +146,25 @@ export function SessionScreen() {
 
       <Section title="Ton programme">
         <ol className="rank" aria-label="Séances du programme">
-          {plan.seances.map((s, i) => (
-            <li key={i}>
-              <button
-                type="button"
-                className={`${i === index ? 'on' : ''} ${done[i] ? 'done' : ''}`}
-                aria-current={i === index ? 'step' : undefined}
-                aria-label={`Séance ${i + 1} : ${s.titre}${done[i] ? `, terminée, ${done[i].ok} sur ${done[i].n}` : ''}`}
-                onClick={() => setPicked(i)}
-              >
-                {done[i] ? <IconCheck /> : i === following ? <Piece role="pawn" color="white" /> : <span>{i + 1}</span>}
-              </button>
-            </li>
-          ))}
+          {plan.seances.map((s, i) => {
+            const open = !done[i] && runs[i]?.plan === plan.id ? runs[i] : null;
+            const [made, all] = open ? [answered(open.results), exercisesOf(open.blocks).length] : [0, 1];
+            const where = done[i] ? `, terminée, ${done[i].ok} sur ${done[i].n}` : open ? `, commencée, ${plural(made, 'exercice')} sur ${all}` : '';
+            return (
+              <li key={i}>
+                <button
+                  type="button"
+                  className={`${i === index ? 'on' : ''} ${done[i] ? 'done' : ''} ${open ? 'started' : ''}`}
+                  style={open ? ({ '--part': made / all } as CSSProperties) : undefined}
+                  aria-current={i === index ? 'step' : undefined}
+                  aria-label={`Séance ${i + 1} : ${s.titre}${where}`}
+                  onClick={() => setPicked(i)}
+                >
+                  {done[i] ? <IconCheck /> : i === following ? <Piece role="pawn" color="white" /> : <span>{i + 1}</span>}
+                </button>
+              </li>
+            );
+          })}
           <li>
             <button type="button" className={complete ? 'on' : ''} aria-label="Nouveau diagnostic" onClick={() => goTab('bilan')}>
               <Piece role="queen" color="white" />
@@ -135,11 +184,19 @@ export function SessionScreen() {
 
       <FreeTraining ready={puzzles !== null} start={(titre, theme, type) => {
         const list = makeBlocks({ titre, blocs: [{ type, theme, minutes: 10, consigne: type === 'puzzles' ? 'Calcule toute la suite avant de jouer.' : 'Prends le temps de chercher.' }] }, puzzles ?? [], `libre:${Date.now()}`);
-        if (list.length) open({ view: 'entrainement', run: { titre, blocks: list, index: null } });
+        if (list.length) open({ view: 'entrainement', run: { titre, blocks: list } });
       }} />
-      {profile && <p className="muted small">Programme établi sur {plural(plan.analysed, 'partie analysée', 'parties analysées')}.</p>}
+      <p className="muted small">
+        Programme établi sur {plan.scope ? plural(plan.analysed, 'partie récente', 'parties récentes') : plural(plan.analysed, 'partie analysée', 'parties analysées')}.
+      </p>
     </main>
   );
+}
+
+/** Où en est un bloc : `made` exercices faits depuis son début. */
+function blockState(b: Block, made: number): string {
+  const n = b.exercises.length;
+  return made >= n ? 'fait' : made > 0 ? `${made} sur ${n}` : `${b.minutes} min`;
 }
 
 function FreeTraining({ start, ready }: { ready: boolean; start: (titre: string, theme: Theme | null, type: 'puzzles' | 'revision' | 'gaffe') => void }) {
@@ -277,7 +334,7 @@ function Warmup() {
       puzzles ?? [],
       `echauffement:${Date.now()}`,
     );
-    if (list.length) open({ view: 'entrainement', run: { titre: 'Échauffement', blocks: list, index: null } });
+    if (list.length) open({ view: 'entrainement', run: { titre: 'Échauffement', blocks: list } });
   };
   return (
     <Section title="En attendant" intro="L’analyse continue pendant que tu t’entraînes.">

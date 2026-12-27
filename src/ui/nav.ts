@@ -1,6 +1,7 @@
 /** Navigation : cinq onglets, et des écrans empilés par-dessus (partie, entraînement, réglages…). */
 import { useSyncExternalStore } from 'react';
 import { inClaude } from '../lib/platform';
+import type { OpenRun, SessionRef } from '../lib/training/run';
 import type { Block } from '../lib/training/session';
 
 export type Tab = 'seance' | 'bilan' | 'parties' | 'progres' | 'coach';
@@ -8,10 +9,10 @@ export type Tab = 'seance' | 'bilan' | 'parties' | 'progres' | 'coach';
 export interface TrainingRun {
   titre: string;
   blocks: Block[];
-  /** Rang de la séance dans le programme, null pour un entraînement libre. */
-  index: number | null;
-  /** Séance interrompue : exercice en cours et réponses déjà données. */
-  resume?: { at: number; results: Record<number, boolean> };
+  /** Séance du programme, enregistrée au fil des réponses. Absente : entraînement libre. */
+  session?: SessionRef;
+  /** Où en était la séance qu'on reprend. */
+  resume?: Pick<OpenRun, 'results' | 'game'>;
 }
 
 export type Overlay =
@@ -26,10 +27,9 @@ export type Overlay =
 interface Nav {
   tab: Tab;
   stack: readonly Overlay[];
-  paused: TrainingRun | null;
 }
 
-let nav: Nav = { tab: 'seance', stack: [], paused: null };
+let nav: Nav = { tab: 'seance', stack: [] };
 const listeners = new Set<() => void>();
 const set = (next: Nav): void => {
   nav = next;
@@ -60,11 +60,6 @@ export function open(overlay: Overlay): void {
 /** Remplace l'écran du dessus, sans ajouter d'étape au retour. */
 export function swap(overlay: Overlay): void {
   set({ ...nav, stack: [...nav.stack.slice(0, -1), overlay] });
-}
-
-/** Garde une séance entamée, pour la reprendre plus tard. */
-export function pause(run: TrainingRun | null): void {
-  if (run !== nav.paused) set({ ...nav, paused: run });
 }
 
 export function back(): void {

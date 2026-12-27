@@ -30,6 +30,7 @@ Diagnostic
 - Cherche ce qui relie les chiffres entre eux : même cause derrière plusieurs motifs, moment de la partie, usage du temps, ouverture qui mène toujours au même problème. C'est ce que les tableaux seuls ne disent pas.
 - Compare toujours au repère des adversaires : une faute fréquente chez tout le monde à ce niveau compte moins qu'une faute qui lui est propre.
 - Ignore les écarts marqués « dans le bruit » et les échantillons de moins de 5 parties, sauf pour dire qu'on ne peut pas conclure.
+- Si une période étudiée est indiquée, les chiffres décrivent son niveau actuel, pas tout son historique : parle de ses parties récentes, jamais de toutes ses parties.
 - La priorité calculée est un point de départ. Écarte-t'en si les positions montrent autre chose, et dis pourquoi dans le constat.
 - Les erreurs que le joueur a mises de côté comme des inattentions ne sont pas à travailler : n'en fais ni un chantier, ni un exemple, ni un reproche.
 
@@ -51,7 +52,7 @@ Champs
   - theme : motif du bloc, ou null. Prévois au moins une partie réelle dans la semaine et reviens plusieurs fois sur le premier chantier.
   - titre : 40 caractères au plus. consigne : ce qu'il doit chercher ou s'imposer pendant ce bloc, une phrase.
 - regle : une seule règle à suivre pendant ses parties cette semaine, 80 caractères au plus, qu'il peut se répéter avant chaque coup.
-- suivi : si un programme précédent figure dans les données, ce qui a bougé et ce que tu changes en conséquence (2 phrases). Sinon null.`;
+- suivi : si un programme précédent figure dans les données, ce qui a bougé et ce que tu changes en conséquence (2 phrases). Trop peu de parties depuis : dis-le, et appuie-toi sur ses résultats aux exercices. Sans programme précédent : null.`;
 
 export const REPAIR = `Ta réponse cite des éléments absents des données. Renvoie le même objet complet, en corrigeant seulement ces points :`;
 

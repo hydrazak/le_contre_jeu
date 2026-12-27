@@ -17,13 +17,17 @@ import { buildProfile, filterGames, mainClass, type ClassFilter, type Profile } 
 import { withoutSlips, type Flag } from '../training/flags';
 import { matchTaps, readTaps, type TapReport } from '../training/taps';
 import { AXIS_LABEL } from '../training/labels';
-import type { BlockType } from '../training/plan';
+import type { BlockType, Plan } from '../training/plan';
 import { rulePlan } from '../training/rules';
+import { answered, exercisesOf, type OpenRun, type SessionRef } from '../training/run';
+import { followed, predecessor, scopeSince, type Scope } from '../training/scope';
+import { followUp } from '../training/since';
 import { reviewCard } from '../training/srs';
 import { startSkill, updateSkill, type Puzzle } from '../training/puzzles';
 import { ANALYSIS_VERSION, type Game, type GameAnalysis, type Theme } from '../types';
 import { accountRepo, deviceRepo, memoryRepo, type Repo } from './repo';
-import { DEFAULT_SETTINGS, EMPTY, LIMIT, NODES, trimFlags, trimNotes, type ChatMessage, type Kv, type Settings } from './schema';
+import { DEFAULT_SETTINGS, EMPTY, LIMIT, NODES, trimFlags, trimNotes, type ChatMessage, type Kv, type PlanState, type Settings } from './schema';
+import { merge, pack, PROGRESS, unpack } from './transfer';
 
 export interface ImportState {
   busy: boolean;
@@ -35,7 +39,8 @@ export interface ImportState {
 }
 
 export interface State extends Kv {
-  phase: 'chargement' | 'accueil' | 'pret';
+  /** `erreur` : la sauvegarde ne s'ouvre pas. */
+  phase: 'chargement' | 'accueil' | 'pret' | 'erreur';
   mode: Repo['kind'];
   /** Parties d'exemple : rien n'est enregistré. */
   demo: boolean;
@@ -46,7 +51,10 @@ export interface State extends Kv {
   /** Les mêmes sans les erreurs d'inattention : pour le bilan, les exercices et Claude. */
   work: ReadonlyMap<string, GameAnalysis>;
   filter: ClassFilter;
+  /** Tout l'historique de la cadence étudiée. */
   profile: Profile | null;
+  /** Les seules parties dont s'occupe le programme en cours, et celles jouées depuis. */
+  basis: Profile | null;
   queue: QueueState;
   importing: ImportState;
   saveError: string | null;
@@ -65,6 +73,7 @@ let state: State = {
   work: new Map(),
   filter: 'toutes',
   profile: null,
+  basis: null,
   queue: { running: false, done: 0, left: 0, eta: null, error: null },
   importing: IDLE_IMPORT,
   saveError: null,
@@ -106,7 +115,11 @@ function saved(job: Promise<void>): void {
   );
 }
 
+/** Compte les enregistrements : une relecture lancée avant l'un d'eux est dépassée. */
+let saves = 0;
+
 function save<K extends keyof Kv>(key: K, value: Kv[K]): void {
+  saves++;
   set({ [key]: value } as Partial<State>);
   saved(repo.putKv(key, value));
 }
@@ -184,33 +197,94 @@ export function setQuiet(on: boolean): void {
   if (!on && stale) scheduleProfile();
 }
 
+function profileOf(filter: ClassFilter, since = 0): Profile {
+  const at = state.demo ? (state.games.at(-1)?.t ?? now()) + 3600 : now();
+  return buildProfile(state.settings.user ?? '', state.games, state.work, filter, at, since);
+}
+
+/** Profil des parties dont s'occupe un programme. */
+function basisOf(plan: Plan | undefined, filter = state.filter, all = state.profile): Profile | null {
+  const from = plan?.filter === filter ? plan.scope?.from : undefined;
+  return all && from ? profileOf(filter, from) : all;
+}
+
 function refreshProfile(): void {
   if (profileTimer) clearTimeout(profileTimer);
   profileTimer = null;
   stale = false;
   const start = Date.now();
   const filter = state.settings.filter ?? mainClass(state.games);
-  const at = state.demo ? (state.games.at(-1)?.t ?? now()) + 3600 : now();
-  const profile = state.games.length ? buildProfile(state.settings.user ?? '', state.games, state.work, filter, at) : null;
-  set({ filter, profile });
+  const profile = state.games.length ? profileOf(filter) : null;
+  set({ filter, profile, basis: basisOf(state.plan?.plan, filter, profile) });
   autoPlan();
   profileAt = Date.now();
   profileCost = profileAt - start;
 }
+
+/** Le joueur s'est mis au programme : une séance terminée, ou seulement commencée. */
+const isStarted = ({ plan, done }: PlanState): boolean =>
+  Object.keys(done).length > 0 || Object.values(state.runs).some((r) => r.plan === plan.id);
 
 /**
  * Sans attendre Claude, un programme construit par règles est toujours prêt. Tant que le joueur n'a
  * pas commencé, il s'affine à mesure que les parties sont analysées et que les erreurs sont triées.
  */
 function autoPlan(): void {
-  const p = state.profile;
+  const p = state.basis;
   if (!p || !enoughForDiagnosis(p)) return;
   const current = state.plan;
   if (current) {
-    const untouched = current.plan.source === 'regles' && !Object.keys(current.done).length;
-    if (!untouched || (p.analysed < current.plan.analysed * 1.4 && p.aside.n === (current.plan.aside ?? 0))) return;
+    // Séance ouverte à l'instant ou programme commencé : on n'y touche plus.
+    if (quiet || current.plan.source !== 'regles' || isStarted(current)) return;
+    const same = current.plan.filter === p.filter && p.aside.n === (current.plan.aside ?? 0);
+    if (same && p.analysed < current.plan.analysed * 1.4) return;
   }
-  save('plan', { plan: rulePlan(p, state.settings.minutes), done: {} });
+  const next = newRulePlan();
+  if (next) setPlan(next);
+}
+
+function setPlan(next: PlanState): void {
+  set({ basis: basisOf(next.plan) });
+  save('plan', next);
+}
+
+/** Parties que lirait un nouveau diagnostic. `null` : toutes. */
+function nextScope(source: Plan['source']): Scope | null {
+  const before = predecessor(followed(state.plan, state.history, state.filter), source);
+  return before && scopeSince(filterGames(state.games, state.filter), before.lastGame);
+}
+
+export interface Upcoming {
+  scope: Scope | null;
+  /** Parties que Stockfish doit lire avant. */
+  left: number;
+}
+
+/** Ce que lirait un nouveau diagnostic, pour l'annoncer avant de le lancer. */
+export function upcoming(source: Plan['source']): Upcoming {
+  const scope = nextScope(source);
+  if (!scope) return { scope, left: 0 };
+  const left = filterGames(state.games, state.filter).filter((g) => g.t >= scope.from && worthAnalysing(g) && !isAnalysed(g.id)).length;
+  if (!left || queue.running || pausedByUser) return { scope, left };
+  // Stockfish a renoncé à ces parties : on fait sans, tant qu'il en reste assez.
+  return { scope: scope.n - left < 10 ? null : scope, left: 0 };
+}
+
+/** Matière d'un nouveau programme : les parties à lire, leur profil, et le dernier programme suivi. */
+function study(source: Plan['source']): { profile: Profile; scope: Scope | null; before: PlanState | null } | null {
+  if (stale) refreshProfile();
+  if (!state.profile) return null;
+  const before = followed(state.plan, state.history, state.filter)[0] ?? null;
+  const scope = nextScope(source);
+  const recent = scope && profileOf(state.filter, scope.from);
+  return recent && enoughForDiagnosis(recent) ? { profile: recent, scope, before } : { profile: state.profile, scope: null, before };
+}
+
+function newRulePlan(): PlanState | null {
+  const s = study('regles');
+  if (!s) return null;
+  const suivi = s.before && followUp(s.before.plan, state.games, state.work);
+  return { plan: rulePlan(s.profile, state.settings.minutes, s.scope, suivi), done: {} };
 }
 
 export function setFilter(filter: ClassFilter | null): void {
@@ -221,14 +295,20 @@ export function setFilter(filter: ClassFilter | null): void {
 
 // ───────────── Démarrage ─────────────
 
+const kept = (kv: Partial<Kv>): Kv => ({ ...EMPTY, ...kv, settings: { ...DEFAULT_SETTINGS, ...kv.settings } });
+
 function hydrate(saved: { games: Game[]; analyses: GameAnalysis[]; kv: Partial<Kv> }): void {
-  const kv = { ...EMPTY, ...saved.kv };
-  set({
-    ...kv,
-    settings: { ...DEFAULT_SETTINGS, ...kv.settings },
-    games: saved.games.sort(byTime),
-    analyses: new Map(saved.analyses.map((a) => [a.id, a])),
-  });
+  set({ ...kept(saved.kv), games: saved.games.sort(byTime), analyses: new Map(saved.analyses.map((a) => [a.id, a])) });
+  refreshProfile();
+}
+
+/** Page restée ouverte pendant que le joueur s'entraînait ailleurs : reprend ce qu'il y a fait, au lieu de l'écraser. */
+async function catchUp(): Promise<void> {
+  if (quiet || state.demo || !repo.reload) return;
+  const before = saves;
+  const kv = await repo.reload().catch(() => null);
+  if (!kv || quiet || state.demo || saves !== before) return;
+  set(kept(kv));
   refreshProfile();
 }
 
@@ -240,42 +320,72 @@ async function setCoach(): Promise<void> {
   if (state.settings.apiKey === apiKey && state.settings.model === model) set({ coach: apiProvider(apiKey, model) });
 }
 
-/** Attend une capacité claude.ai sans bloquer l'app plus de dix secondes. */
-const within = <T>(job: Promise<T>, ms = 10_000): Promise<T | null> =>
-  Promise.race([job.catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), ms))]);
-
 async function openRepo(): Promise<Repo> {
   if (!inClaude()) return deviceRepo();
   const claude = window.claude!;
   void claude.use('sample').then((s) => s && set({ coach: sampleProvider(s) }));
-  const [db, user] = await Promise.all([within(claude.use('db')), within(claude.use('user'))]);
-  const uid = user ? await within(user.id()) : null;
+  const [db, user] = await Promise.all([claude.use('db'), claude.use('user')]);
+  const uid = user && (await user.id());
   if (!db || !uid) throw new Error('sauvegarde indisponible');
   return accountRepo(db, uid);
 }
 
-export async function boot(): Promise<void> {
-  try {
-    repo = await openRepo();
-    const data = await repo.load();
-    set({ mode: repo.kind });
-    hydrate(data);
-  } catch {
-    // Navigation privée, ou sauvegarde claude.ai injoignable : l'app marche, sans rien garder.
-    repo = memoryRepo({ games: [], analyses: [], kv: {} });
-    set({ mode: 'memoire' });
-  }
+async function ready(): Promise<void> {
   home = repo;
   await setCoach();
   set({ phase: state.games.length ? 'pret' : 'accueil' });
-  if (state.games.length) {
-    feedQueue();
-    if (canSync() && now() - state.sync.at > 600) void sync(true);
+  if (!state.games.length) return;
+  feedQueue();
+  if (canSync() && now() - state.sync.at > 600) void sync(true);
+}
+
+/** Au-delà, l'app prévient que la sauvegarde tarde. Elle l'ouvrira quand même dès qu'elle répondra. */
+const SLOW = 20_000;
+let opening = 0;
+
+/** Ouvre la sauvegarde. En cas d'échec, l'app le dit : un écran vide ferait croire que tout est perdu. */
+export async function openSaved(): Promise<void> {
+  const mine = ++opening;
+  const fail = (): void => {
+    if (mine === opening) set({ phase: 'erreur' });
+  };
+  set({ phase: 'chargement' });
+  const late = setTimeout(fail, SLOW);
+  try {
+    const found = await openRepo();
+    const data = await found.load();
+    if (mine !== opening) return;
+    repo = found;
+    set({ mode: repo.kind });
+    hydrate(data);
+  } catch {
+    return fail();
+  } finally {
+    clearTimeout(late);
   }
+  await ready();
+}
+
+/** L'app marche sans sauvegarde, mais ne garde rien. */
+export async function openWithoutSaving(): Promise<void> {
+  opening++;
+  repo = memoryRepo({ games: [], analyses: [], kv: {} });
+  set({ mode: 'memoire' });
+  await ready();
+}
+
+export async function boot(): Promise<void> {
+  let left = now();
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) saved(repo.flush());
-    else if (state.phase === 'pret' && canSync() && now() - state.sync.at > 1800) void sync(true);
+    if (document.hidden) {
+      left = now();
+      return saved(repo.flush());
+    }
+    if (state.phase !== 'pret') return;
+    if (now() - left > 60) void catchUp();
+    if (canSync() && now() - state.sync.at > 1800) void sync(true);
   });
+  await openSaved();
 }
 
 /** Import direct depuis chess.com : impossible depuis la page claude.ai, qui bloque les sites extérieurs. */
@@ -330,7 +440,8 @@ export async function sync(auto = false): Promise<void> {
     if (syncing === ctl) syncing = null;
   }
   if (added) {
-    refreshProfile();
+    if (quiet) scheduleProfile();
+    else refreshProfile();
     feedQueue();
   }
 }
@@ -390,8 +501,12 @@ export async function startDemo(): Promise<void> {
 
 export async function leaveDemo(): Promise<void> {
   repo = home ?? repo;
-  set({ demo: false, phase: 'chargement', ...EMPTY, games: [], analyses: new Map(), profile: null });
-  hydrate(await repo.load());
+  set({ demo: false, phase: 'chargement', ...EMPTY, games: [], analyses: new Map(), profile: null, basis: null });
+  try {
+    hydrate(await repo.load());
+  } catch {
+    return set({ phase: 'erreur' });
+  }
   await setCoach();
   set({ phase: state.games.length ? 'pret' : 'accueil' });
   if (state.games.length) feedQueue();
@@ -404,13 +519,26 @@ export function updateSettings(patch: Partial<Settings>): void {
   save('settings', { ...before, ...patch });
   if (patch.apiKey !== undefined || patch.model !== undefined) void setCoach();
   if (patch.engine && patch.engine !== before.engine) feedQueue();
-  if (patch.minutes && patch.minutes !== before.minutes && state.profile && state.plan) {
-    // Un programme par règles pas encore commencé s'adapte tout de suite à la nouvelle durée.
-    const { plan, done } = state.plan;
-    if (plan.source === 'regles' && !Object.keys(done).length) {
-      save('plan', { plan: rulePlan(state.profile, patch.minutes), done: {} });
-    }
+  // Un programme par règles pas encore commencé s'adapte tout de suite à la nouvelle durée.
+  if (patch.minutes && patch.minutes !== before.minutes && state.plan?.plan.source === 'regles' && !isStarted(state.plan)) {
+    const next = newRulePlan();
+    if (next) setPlan(next);
   }
+}
+
+/** Progression sous forme de texte, pour l'autre version de l'app ou un autre appareil. */
+export const exportProgress = (): Promise<string> => pack(state.settings.user, state);
+
+/** Ajoute à celle d'ici une progression copiée ailleurs. */
+export async function importProgress(text: string): Promise<'ok' | 'illisible' | 'autre'> {
+  const other = await unpack(text);
+  if (!other) return 'illisible';
+  const user = state.settings.user;
+  if (user && other.user && user.toLowerCase() !== other.user.toLowerCase()) return 'autre';
+  const all = merge(state, other);
+  for (const k of PROGRESS) save(k, all[k]);
+  refreshProfile();
+  return 'ok';
 }
 
 /** Efface tout. `restart` renvoie à l'accueil. */
@@ -422,7 +550,7 @@ export async function wipe(restart = true): Promise<void> {
   queue.setGames([]);
   await repo.clear();
   const keep = { ...DEFAULT_SETTINGS, apiKey: state.settings.apiKey, model: state.settings.model, notation: state.settings.notation };
-  set({ ...EMPTY, settings: keep, games: [], analyses: new Map(), profile: null, importing: IDLE_IMPORT });
+  set({ ...EMPTY, settings: keep, games: [], analyses: new Map(), profile: null, basis: null, importing: IDLE_IMPORT });
   saved(repo.putKv('settings', keep));
   if (restart) set({ phase: 'accueil' });
 }
@@ -472,9 +600,16 @@ export function readMarks(text: string): (TapReport & { fresh: string[] }) | nul
 /** Classement dans la cadence étudiée, à défaut dans la plus jouée. */
 export const playerRating = (): number => state.profile?.rating ?? 0;
 
-export function finishSession(index: number, ok: number, n: number): void {
-  if (!state.plan) return;
+/** Enregistre où en est une séance. La dernière réponse la termine. */
+export function saveSession({ plan, index }: SessionRef, run: Pick<OpenRun, 'blocks' | 'results' | 'game'>): void {
+  // Un autre programme a pris la suite pendant la séance : elle n'y a plus sa place.
+  if (state.plan?.plan.id !== plan) return;
+  const others = Object.fromEntries(Object.entries(state.runs).filter(([i, r]) => Number(i) !== index && r.plan === plan));
+  const n = exercisesOf(run.blocks).length;
+  if (answered(run.results) < n) return save('runs', { ...others, [index]: { ...run, plan, t: now() } });
+  const ok = Object.values(run.results).filter(Boolean).length;
   save('plan', { ...state.plan, done: { ...state.plan.done, [index]: { at: now(), ok, n } } });
+  save('runs', others);
 }
 
 /** Parties jouées depuis le diagnostic en cours, dans la cadence étudiée. */
@@ -484,10 +619,8 @@ export function newGamesSince(t: number): Game[] {
 
 // ───────────── Claude ─────────────
 
-function recap(): TrainingRecap | null {
-  const current = state.plan;
-  if (!current) return null;
-  const since = state.log.filter((e) => e.t >= current.plan.at);
+function recap({ plan, done }: PlanState): TrainingRecap {
+  const since = state.log.filter((e) => e.t >= plan.at);
   const puzzles: TrainingRecap['puzzles'] = {};
   const reviews: [number, number] = [0, 0];
   for (const e of since) {
@@ -500,7 +633,7 @@ function recap(): TrainingRecap | null {
       if (e.ok) p[0]++;
     }
   }
-  return { sessions: Object.keys(current.done).length, puzzles, reviews };
+  return { sessions: Object.keys(done).length, puzzles, reviews };
 }
 
 function digestInput(): DigestInput {
@@ -511,25 +644,27 @@ function digestInput(): DigestInput {
   };
 }
 
-function replacePlan(plan: Kv['plan'] & object): void {
+function replacePlan(next: PlanState): void {
   const old = state.plan;
   // Un programme jamais commencé ne mérite pas de rester dans l'historique.
   if (old && Object.keys(old.done).length) save('history', [...state.history, old].slice(-LIMIT.history));
-  save('plan', plan);
+  setPlan(next);
+  if (Object.keys(state.runs).length) save('runs', {});
 }
 
 export function planByRules(): void {
-  if (state.profile) replacePlan({ plan: rulePlan(state.profile, state.settings.minutes), done: {} });
+  const next = newRulePlan();
+  if (next) replacePlan(next);
 }
 
 export async function planByClaude(options: {
   signal: AbortSignal;
   onStage: (stage: 'lecture' | 'verification') => void;
 }): Promise<Usage | null> {
-  if (!state.coach || !state.profile) return null;
-  // Seul un programme réellement suivi mérite un bilan.
-  const followed = state.plan && Object.keys(state.plan.done).length ? state.plan.plan : null;
-  const input = { ...digestInput(), previous: followed, training: followed ? recap() : null };
+  const s = study('claude');
+  if (!state.coach || !s) return null;
+  const { profile, scope, before } = s;
+  const input = { ...digestInput(), profile, scope, previous: before?.plan, training: before && recap(before) };
   const res = await diagnose(state.coach, input, state.settings.minutes, options);
   replacePlan({ plan: res.plan, done: {} });
   return res.usage;

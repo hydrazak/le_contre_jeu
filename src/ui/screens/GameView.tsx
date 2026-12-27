@@ -215,7 +215,6 @@ function ErrorPanel({ g, e }: { g: Game; e: ErrorRec }) {
                 view: 'entrainement',
                 run: {
                   titre: 'Position rejouée',
-                  index: null,
                   blocks: [{ type: 'revision', theme: e.theme, consigne: '', exercises: [{ kind: 'revision', gameId: g.id, ply: e.ply, theme: e.theme }] }],
                 },
               })

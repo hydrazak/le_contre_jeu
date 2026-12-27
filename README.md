@@ -16,6 +16,14 @@ Quand tu rejoues une erreur, deux commentaires s'affichent : pourquoi ton coup e
 
 Ces commentaires ne viennent pas de Claude : l'app les écrit à partir de l'échiquier et de la suite de Stockfish (`src/lib/training/comment.ts`). Ils sont immédiats, gratuits et disponibles hors connexion. « Approfondir avec Claude » va plus loin si tu en as besoin.
 
+Pendant la recherche, rien ne montre ton coup sur l'échiquier : la flèche rouge n'arrive qu'avec les explications, sous « Mon coup ».
+
+## Reprendre où tu t'es arrêté
+
+Chaque réponse est enregistrée aussitôt. Ferme l'app au milieu d'une séance, ou reçois une mise à jour : tu reprends au même exercice, et une partie contre Stockfish au même coup. Un programme commencé n'est jamais remplacé sans que tu le demandes.
+
+Au bout des sept séances, « Nouveau diagnostic » prépare la suite à partir de ce que le précédent n'a pas vu : tes nouvelles parties s'il y en a au moins 15, sinon tes 15 dernières. Ton classement suit, et le bilan dit ce qui a bougé depuis. Seul le premier diagnostic lit tout ton historique.
+
 ## Mettre de côté une faute d'inattention
 
 Une erreur que tu sais éviter n'a pas besoin d'exercices. Mise de côté, elle sort du bilan, du programme et des révisions, mais reste visible dans la partie, et se compte à part dans Progrès.
@@ -33,6 +41,8 @@ Stockfish calcule, Claude interprète. Claude ne reçoit que des chiffres et des
 | Claude | Ta clé API (facturée à l'usage) | Ton compte claude.ai, sans clé |
 | Données | Sur l'appareil | Dans ton compte claude.ai |
 | Hors connexion | Oui, sauf import et Claude | Non |
+
+Chaque version garde sa propre progression. Pour passer de l'une à l'autre : Réglages, « Emporter ta progression », copie d'un côté, colle de l'autre. Les deux s'ajoutent. Le texte copié ne contient ni ta clé API ni ta discussion avec Claude.
 
 ### Installer l'app
 

@@ -2,6 +2,7 @@
 import type { Theme } from '../types';
 import type { AxisId, ClassFilter } from '../stats/profile';
 import type { MetricId } from '../stats/metrics';
+import type { Scope } from './scope';
 
 export const BLOCK_TYPES = ['revision', 'puzzles', 'gaffe', 'ouverture', 'finale', 'conversion', 'partie'] as const;
 export type BlockType = (typeof BLOCK_TYPES)[number];
@@ -42,6 +43,8 @@ export interface Plan {
   source: 'claude' | 'regles';
   model: string | null;
   filter: ClassFilter;
+  /** Parties étudiées. Absent : tout l'historique de la cadence. */
+  scope?: Scope;
   games: number;
   analysed: number;
   /** Date de la partie la plus récente prise en compte. */
